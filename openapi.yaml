@@ -104,6 +104,159 @@ paths:
       tags: [小鸟日记]
       security: *diarySecurity
       responses: *diaryDayResponses
+  /bird/v1/me/character-diaries/{characterId}:
+    parameters:
+    - &diaryCharacter {name: characterId, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+    - &diaryPet {name: petId, in: query, required: false, description: 领养绑定 ID。提供时验证本账号及角色归属，省略时仅访问独立的免领养角色本。, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+    get:
+      operationId: getCharacterDiaryCalendar
+      tags: [小鸟日记]
+      summary: 查看当前账号在这只角色的小鸟日历与全部未读数
+      description: 北京时间日期。日历日期含首尾，最多 62 天。未读总数和最近未读日期涵盖本账号该角色的所有日期。无需领养。
+      security: *diarySecurity
+      parameters:
+      - {name: from, in: query, required: true, schema: {type: string, format: date}}
+      - {name: to, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: 私有日历摘要
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CharacterDiaryCalendar'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /bird/v1/me/character-diaries/{characterId}/{date}:
+    parameters:
+    - *diaryCharacter
+    - *diaryPet
+    - {$ref: '#/components/parameters/DiaryBusinessDate'}
+    get:
+      operationId: getCharacterDiaryDay
+      tags: [小鸟日记]
+      summary: 查看双面日记，未写的日期返回空页
+      security: *diarySecurity
+      responses: &characterDayResponses
+        '200':
+          description: 当前账号及角色的当天日记
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CharacterDiaryDay'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /bird/v1/me/character-diaries/{characterId}/{date}/entries:
+    parameters:
+    - *diaryCharacter
+    - *diaryPet
+    - {$ref: '#/components/parameters/DiaryBusinessDate'}
+    post:
+      operationId: saveCharacterDiaryEntry
+      tags: [小鸟日记]
+      summary: 保存手动发起的日记或留言操作
+      description: requestId 在当前账号与角色内唯一，同一内容可重试。reply 必须带尚未收到回信的 letterId。owner_text 与 owner_message 需传本次编辑或生成时使用的 ownerRevision。相同日记下两类小鸟来信分别计入未读。服务端仅持久化本账号提交的文本。
+      security: *diarySecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CharacterDiaryInput'}
+      responses:
+        <<: *characterDayResponses
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /bird/v1/me/character-diaries/{characterId}/{date}/messages/{id}/read:
+    parameters:
+    - *diaryCharacter
+    - *diaryPet
+    - {$ref: '#/components/parameters/DiaryBusinessDate'}
+    - {name: id, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+    post:
+      operationId: readCharacterDiaryMessage
+      tags: [小鸟日记]
+      summary: 逐条标记宠物回复或小鸟给主人日记的留言已读
+      description: 宠物回信使用主人原留言的 id，小鸟给主人日记留言使用该消息自己的 id。重试保留首次阅读时间。
+      security: *diarySecurity
+      responses: *characterDayResponses
+
+  /bird/v1/me/character-diaries/{characterId}/plans:
+    parameters: [*diaryCharacter, *diaryPet]
+    get:
+      operationId: listCharacterDiaryPlans
+      tags: [小鸟日记]
+      summary: 获取本账号当前日记本待送的约定
+      security: *diarySecurity
+      responses:
+        '200':
+          description: 按活动日期排序的候选约定，用于匹配后续日记明确提出的变更
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/DiaryPlan'}}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /bird/v1/me/character-diaries/{characterId}/plans/pending:
+    parameters: [*diaryCharacter, *diaryPet]
+    get:
+      operationId: pendingCharacterDiaryPlans
+      tags: [小鸟日记]
+      summary: 获取最多三篇由主人主动启用约定识别且尚未完成处理的日记
+      security: *diarySecurity
+      responses:
+        '200':
+          description: 当前日记本待处理的正文与版本
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 3
+                items:
+                  type: object
+                  required: [sourceDate, ownerRevision, ownerText]
+                  properties:
+                    sourceDate: {type: string, format: date}
+                    ownerRevision: {type: integer, format: int64}
+                    ownerText: {type: string}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /bird/v1/me/character-diaries/{characterId}/{date}/plans:
+    parameters: [*diaryCharacter, *diaryPet, {$ref: '#/components/parameters/DiaryBusinessDate'}]
+    post:
+      operationId: applyCharacterDiaryPlans
+      tags: [小鸟日记]
+      summary: 保存当前正文版本提取出的约定、新日期和明确取消的约定
+      description: 仅接受待解析的当前版本。相同版本重试幂等；失效版本返回 409。没有约定时提交空数组。目标 ID 必须属于本日记本的其他来源日记。
+      security: *diarySecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ownerRevision, changes]
+              properties:
+                ownerRevision: {type: integer, format: int64, minimum: 1}
+                changes:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: object
+                    required: [action]
+                    properties:
+                      action: {type: string, enum: [add, cancel, reschedule]}
+                      targetId: {type: string, description: 取消或改期时必填}
+                      eventDate: {type: string, format: date, description: 新增或改期时必填}
+                      description: {type: string, minLength: 1, maxLength: 120}
+                      timing: {type: string, enum: [eve, day], description: 缺省前晚 20 点，day 为当天 9 点，均按北京时间}
+      responses:
+        '200':
+          description: 已应用该版本
+          content:
+            application/json:
+              schema: {type: object, required: [applied], properties: {applied: {type: boolean}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
   /bird/v1/me/pets:
     get:
       operationId: listCloudPets
@@ -4058,6 +4211,73 @@ components:
                 maxLength: 72
                 description: 同时要求 UTF-8 编码最多 72 字节；密码不可找回
   schemas:
+    CharacterDiaryCalendar:
+      type: object
+      required: [today, unreadCount, unreadDate, days]
+      properties:
+        today: {type: string, format: date}
+        unreadCount: {type: integer, minimum: 0}
+        unreadDate: {type: string, format: date, nullable: true}
+        days:
+          type: array
+          items:
+            type: object
+            required: [date, unreadCount]
+            properties:
+              date: {type: string, format: date}
+              unreadCount: {type: integer}
+    CharacterDiaryDay:
+      type: object
+      required: [date, text, ownerText, ownerRevision, letters, ownerMessages, unreadCount, activities, plansPending]
+      properties:
+        date: {type: string, format: date}
+        text: {type: string, description: 顺序追加的宠物日记，各句以换行连接}
+        activities: {type: array, items: {type: object, required: [kind, title, text], properties: {kind: {type: string}, title: {type: string}, text: {type: string}}}}
+        plansPending: {type: boolean}
+        ownerText: {type: string}
+        ownerRevision: {type: integer, format: int64, minimum: 0}
+        letters:
+          type: array
+          items:
+            type: object
+            required: [id, text, reply, readAt, createdAt]
+            properties:
+              id: {type: string}
+              text: {type: string}
+              reply: {type: string, nullable: true}
+              readAt: {type: string, format: date-time, nullable: true}
+              createdAt: {type: string, format: date-time}
+        ownerMessages:
+          type: array
+          items:
+            type: object
+            required: [id, text, readAt, createdAt]
+            properties:
+              id: {type: string}
+              text: {type: string}
+              readAt: {type: string, format: date-time, nullable: true}
+              createdAt: {type: string, format: date-time}
+        unreadCount: {type: integer}
+    CharacterDiaryInput:
+      type: object
+      required: [kind, requestId, text]
+      properties:
+        kind: {type: string, enum: [bird_line, letter, reply, owner_text, owner_message]}
+        requestId: {type: string, pattern: '^[a-zA-Z0-9_:-]{1,64}$'}
+        text: {type: string, minLength: 1, maxLength: 5000, description: 主人日记最多 5000 字，主人留言最多 500 字，其他文本最多 800 字}
+        analyzePlans: {type: boolean, description: 仅主人保存新正文时可以启用约定解析。旧客户端省略时不排队。}
+        letterId: {type: string, pattern: '^[0-9a-f]{32}$', description: 仅 reply 必填}
+        ownerRevision: {type: integer, format: int64, minimum: 0, description: 仅 owner_text 和 owner_message 必填}
+
+    DiaryPlan:
+      type: object
+      required: [id, sourceDate, eventDate, description, timing]
+      properties:
+        id: {type: string}
+        sourceDate: {type: string, format: date}
+        eventDate: {type: string, format: date}
+        description: {type: string, maxLength: 120}
+        timing: {type: string, enum: [eve, day]}
     NestInteractionView:
       type: object
       required: [characterId, version, publishedVersion, actions]

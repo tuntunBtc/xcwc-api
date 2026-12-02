@@ -247,6 +247,15 @@ public class PetDiaryService {
         }, petId).stream().findFirst().orElse(new Care("calm", List.of()));
     }
 
+    // The caller has already matched this binding to the signed-in user and selected character.
+    List<Activity> recordedFacts(String bindingId, LocalDate date) {
+        var facts = new ArrayList<Activity>();
+        var care = careFor(bindingId, date).facts();
+        if (!care.isEmpty()) facts.add(new Activity("home", "小窝照料", String.join("，", care)));
+        activityRows(bindingId, date, date).forEach(row -> facts.add(row.value()));
+        return facts;
+    }
+
     private Daily findPage(String petId, LocalDate date) {
         return jdbc.query("""
             SELECT diary_date, mood, title, diary_text FROM pet_diary_day WHERE binding_id = ? AND diary_date = ?

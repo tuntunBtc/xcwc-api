@@ -1,6 +1,7 @@
 <template>
 <section class="nest-admin">
-  <header><el-button link @click="back">‹ 品牌 IP 管理</el-button><h2>{{ bird?.name || '小鸟 IP' }} · 小窝互动</h2><p>草稿 {{ version }} 版 · 已发布 {{ published || '无' }}</p></header>
+  <NestConfigNav :bird-name="bird?.name"/>
+  <header><h2>互动动作</h2><p>草稿 {{ version }} 版 · 已发布 {{ published || '无' }}</p></header>
   <el-alert v-if="error" :title="error" type="error" :closable="false"/>
   <div v-if="!loaded"><el-button :loading="loading" @click="load">重新读取</el-button></div>
   <template v-else>
@@ -29,7 +30,7 @@
 </template>
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import {ElMessageBox} from 'element-plus'
 import {api} from '@/api/operations'
 import {canBrand,brandDetail} from '@/api/brand-ip'
@@ -37,9 +38,10 @@ import useUserStore from '@/store/modules/user'
 import {createNestPlayer} from './player'
 import {frames} from './frames'
 import FrameThumbnail from './FrameThumbnail.vue'
+import NestConfigNav from './NestConfigNav.vue'
 import {createFrameQueue} from './frameQueue'
 import './player.css'
-const route=useRoute(),router=useRouter(),user=useUserStore()
+const route=useRoute(),user=useUserStore()
 const birdId=String(route.params.id),endpoint='/brand-ips/'+encodeURIComponent(birdId)+'/nest-interactions'
 const builtinCodes=['awake_idle','fall_asleep','sleep_idle','wake_up','head_pat','eat','drink','angry']
 const names=['清醒待机','趴下入睡','睡眠待机','触摸唤醒','摸头回应','吃饭','喝水','生气']
@@ -191,7 +193,6 @@ async function download(a,e){
     saveLink(url,bird.value.name+'-'+a.name+'-'+e.name+'.'+({'image/webp':'webp','image/jpeg':'jpg'}[b.type]||'png'));setTimeout(()=>URL.revokeObjectURL(url),3000)
   }catch{error.value='图片下载失败，请核对当前测试素材地址'}
 }
-function back(){router.push({path:'/brand-ips/list',query:route.query})}
 function warn(e){if(dirty.value || busy.value){e.preventDefault();e.returnValue=''}}
 onMounted(()=>{window.addEventListener('beforeunload',warn);load()})
 onBeforeRouteUpdate((to,from)=>to.params.id===from.params.id)

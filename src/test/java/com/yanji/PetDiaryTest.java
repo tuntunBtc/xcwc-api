@@ -165,7 +165,11 @@ class PetDiaryTest {
 
     private String adopt(String auth, String birdId) {
         var result = pets.adopt(auth, new CloudPetService.Adoption(id(), birdId, "测试小鸟"));
-        return (String) ((Map<?, ?>) result.get("pet")).get("petId");
+        String id = (String) ((Map<?, ?>) result.get("pet")).get("petId");
+        // RegistrationService timestamps adoptions with wall time. Align this fixture with the simulated diary clock.
+        jdbc.update("UPDATE bird_binding SET hatched_at=?,created_at=? WHERE id=?",
+            java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), id);
+        return id;
     }
 
     private String resource() {

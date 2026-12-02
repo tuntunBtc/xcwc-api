@@ -1,10 +1,11 @@
+  const hudIcons = import.meta.glob('./hud/*.png', { eager: true, query: '?url', import: 'default' });
   const names = ['清醒待机', '趴下入睡', '睡眠待机', '触摸唤醒', '摸头回应', '吃饭', '喝水', '生气'];
   const instructions = ['触摸小鸟可摸头，静置 30 秒后入睡', '此时触摸，会在趴稳后唤醒', '触摸睡着的小鸟，唤醒它', '正在醒来，即将回到清醒待机', '摸头回应结束后回到清醒待机', '吃完后回到清醒待机', '喝完后回到清醒待机', '生气回应结束后回到清醒待机'];
 
   export const createNestPlayer = (container, { birdId, actionCodes, resolveClip, title = '桂花鸟', soundEnabled = [], extraActions = [] }) => {
     const view = document.createElement('div');
     view.className = 'nest-player';
-    const icon = key => '<img src="' + new URL('./hud/'+key+'.png',import.meta.url).href + '" alt="" draggable="false">';
+    const icon = key => '<img src="' + hudIcons['./hud/'+key+'.png'] + '" alt="" draggable="false">';
     view.innerHTML = `<div class="np-frame"><i class="np-keys" aria-hidden="true"></i><div class="np-glass">
       <video class="np-film" playsinline muted preload="metadata"></video>
       <button type="button" class="np-touch" aria-label="触摸小鸟"></button>

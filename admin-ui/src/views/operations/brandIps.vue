@@ -1,6 +1,6 @@
 <template>
 <div class="brand-page">
-  <div class="page-heading"><div><h2>品牌 IP 管理</h2><p>按 IP 独立维护资料与表情，管理上架状态。</p></div><el-button v-if="canBrand('edit')" type="primary" @click="edit()">新增 IP</el-button></div>
+  <div class="page-heading"><div><h2>品牌 IP 管理</h2><p>按 IP 维护资料、表情和小窝配置，管理上架状态。</p></div><el-button v-if="canBrand('edit')" type="primary" @click="edit()">新增 IP</el-button></div>
   <el-alert v-if="pending" title="有一次操作结果尚未确认，请重试原操作。" type="warning" :closable="false"><el-button @click="retry" :loading="busy">重试原操作</el-button></el-alert>
   <el-form inline class="filters" @submit.prevent="search">
     <el-form-item label="名称 / ID"><el-input v-model="filters.query" placeholder="输入 IP 名称或 ID" clearable @keyup.enter="search"/></el-form-item>
@@ -20,9 +20,9 @@
     <el-table-column label="更新时间" min-width="150"><template #default="{row}">{{row.updatedAt||'历史资料'}}</template></el-table-column>
     <el-table-column label="操作" fixed="right" width="325"><template #default="{row}">
       <el-button v-if="canBrand('edit')" link type="primary" @click="edit(row)">编辑</el-button><el-button link type="primary" @click="expressions(row)">表情管理</el-button>
-      <el-button link type="primary" @click="router.push({name:'NestInteractions',params:{id:row.id},query:route.query})">小窝互动</el-button>
+      <el-button link type="primary" @click="openIpPage(row,'NestInteractions')">小窝配置</el-button>
       <el-button v-if="canBrand('status')" link :type="row.status==='listed'?'danger':'primary'" :disabled="busy||!!pending" @click="operate(row,row.status==='listed'?'delist':'list')">{{row.status==='listed'?'下架':'上架'}}</el-button>
-      <el-dropdown @command="cmd=>more(row,cmd)"><el-button link>更多 ▾</el-button><template #dropdown><el-dropdown-menu><el-dropdown-item v-if="canBrand('edit')" command="backgrounds">候选背景</el-dropdown-item><el-dropdown-item v-if="canBrand('preview')" command="preview">预览</el-dropdown-item><el-dropdown-item v-if="canBrand('publish')" command="publish" :disabled="!row.dirty||busy">发布更新</el-dropdown-item><el-dropdown-item v-if="canBrand('audit')" command="history">版本记录</el-dropdown-item><el-dropdown-item v-if="canBrand('edit')&&row.status==='new'" command="delete">删除未发布草稿</el-dropdown-item></el-dropdown-menu></template></el-dropdown>
+      <el-dropdown @command="cmd=>more(row,cmd)"><el-button link>更多 ▾</el-button><template #dropdown><el-dropdown-menu><el-dropdown-item v-if="canBrand('preview')" command="preview">预览</el-dropdown-item><el-dropdown-item v-if="canBrand('publish')" command="publish" :disabled="!row.dirty||busy">发布更新</el-dropdown-item><el-dropdown-item v-if="canBrand('audit')" command="history">版本记录</el-dropdown-item><el-dropdown-item v-if="canBrand('edit')&&row.status==='new'" command="delete">删除未发布草稿</el-dropdown-item></el-dropdown-menu></template></el-dropdown>
     </template></el-table-column>
   </el-table>
   <div class="pagination"><span>共 {{total}} 个 IP</span><el-pagination v-model:current-page="filters.page" :page-size="20" :total="total" layout="prev,pager,next" @current-change="searchPage"/></div>
@@ -33,7 +33,7 @@
       <el-form-item label="所属城市"><el-select v-model="form.city" filterable allow-create default-first-option clearable placeholder="选择或输入归属城市" style="width:100%"><el-option v-for="city in cities" :key="city" :label="city" :value="city"/></el-select><small>统一保存城市名称；不改变实体编码和旅行目的地。</small></el-form-item>
       <el-form-item label="实体关联编码（发布后固定）"><el-input v-model="form.code" :readonly="!!form.id&&form.status!=='new'" maxlength="32" placeholder="可留空自动生成；已有实体须填写对应 IP 编码"/><small>这是角色业务编码，区别于上方 IP ID 和每个实体的完整 NFC 编码。</small></el-form-item>
       <el-form-item label="简介（选填）"><el-input v-model="form.description" type="textarea" maxlength="500" show-word-limit/></el-form-item>
-      <el-form-item label="小窝背景图">
+      <el-form-item label="正式小窝背景">
         <BrandAssetPicker v-model="form.backgroundAssetId" background :disabled="saving"/>
         <small>保存草稿后发布更新，才会在该 IP 的小窝显示。</small>
       </el-form-item>
@@ -41,7 +41,6 @@
     <el-alert v-if="formError" :title="formError" type="error" :closable="false"/>
     <template #footer><el-button @click="closeEdit(()=>editOpen=false)" :disabled="saving">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存草稿</el-button></template>
   </el-dialog>
-  <BackgroundCandidates v-if="backgroundRole" :role="backgroundRole" @close="backgroundRole=null"/>
   <BrandPreview v-model="previewOpen" :item="previewItem"/>
   <el-drawer v-model="historyOpen" title="版本记录" size="min(820px,95vw)">
     <p>{{historyItem?.name}} · 回滚只恢复内容，不改变当前上下架状态。</p>
@@ -70,13 +69,10 @@
 </div>
 </template>
 <script setup>
-import {nestTest} from '@/api/nest-test'
 import {ElMessage,ElMessageBox} from 'element-plus'
 import {api} from '@/api/operations'
 import {brandDetail,brandPayload,brandAction,canBrand,pendingBrandAction,retryBrandAction} from '@/api/brand-ip'
 import BrandImage from './components/BrandImage.vue'
-import BackgroundCandidates from './components/BackgroundCandidates.vue'
-const backgroundRole=ref(null)
 import BrandPreview from './components/BrandPreview.vue'
 import BrandAssetPicker from './components/BrandAssetPicker.vue'
 const route=useRoute(),router=useRouter(),items=ref([]),cities=ref([]),total=ref(0),loading=ref(false),busy=ref(false),error=ref(''),pending=ref(pendingBrandAction())
@@ -91,10 +87,11 @@ async function copy(value,label='IP ID'){try{await navigator.clipboard.writeText
 async function edit(row){formError.value='';try{form.value=row?await brandDetail(row.id):{name:'',description:'',city:'',coverAssetId:'',backgroundAssetId:''};formOriginal=JSON.stringify(form.value);editOpen.value=true}catch(e){error.value=e.message}}
 async function closeEdit(done){if(saving.value)return;if(JSON.stringify(form.value)!==formOriginal){try{await ElMessageBox.confirm('修改尚未保存，确定关闭？','未保存修改',{type:'warning',confirmButtonText:'放弃修改',cancelButtonText:'继续编辑'})}catch{return}}done()}
 async function save(){if(!form.value.name?.trim()){formError.value='请填写 IP 名称。';return}saving.value=true;formError.value='';try{const item=form.value,payload=brandPayload(item);await api('/brand-ips'+(item.id?'/'+item.id:''),{method:item.id?'PUT':'POST',body:item.id?{expectedVersion:item.draftVersion,content:payload}:payload});editOpen.value=false;ElMessage.success('草稿已保存，正式内容尚未改变');await load()}catch(e){formError.value=e.message}finally{saving.value=false}}
-function expressions(row){sessionStorage.setItem('brand-ip-list-scroll',String(window.scrollY));router.push({name:'BrandExpressions',params:{id:row.id},query:{...filters,page:String(filters.page)}})}
+function openIpPage(row,name){sessionStorage.setItem('brand-ip-list-scroll',String(window.scrollY));router.push({name,params:{id:row.id},query:{...filters,page:String(filters.page)}})}
+function expressions(row){openIpPage(row,'BrandExpressions')}
 async function operate(row,action,releaseId){busy.value=true;error.value='';try{await brandAction(row,action,releaseId);ElMessage.success(action==='list'&&row.status!=='new'&&row.dirty?'已上架，仍使用最近正式版本，草稿未发布':actionLabel[action]+'成功');await load()}catch(e){error.value=e.message}finally{busy.value=false;pending.value=pendingBrandAction()}}
 async function retry(){busy.value=true;try{await retryBrandAction();ElMessage.success('已确认操作成功');await load()}catch(e){error.value=e.message}finally{busy.value=false;pending.value=pendingBrandAction()}}
-async function more(row,command){if(command==='backgrounds'){backgroundRole.value=row;return}try{if(command==='publish'){await operate(row,'publish');return}if(command==='preview'){await api('/brand-ips/'+row.id+'/preview',{method:'POST'});previewItem.value=await brandDetail(row.id);previewOpen.value=true}else if(command==='history'){historyItem.value=row;history.value=await api('/brand-ips/'+row.id+'/history');historyOpen.value=true}else if(command==='delete'){await ElMessageBox.confirm('仅删除未发布草稿，不删除素材原文件。确定删除？','删除草稿',{type:'warning'});await api('/brand-ips/'+row.id+'?expectedVersion='+encodeURIComponent(row.draftVersion),{method:'DELETE'});await load()}}catch(e){if(e!=='cancel'&&e!=='close')error.value=e.message}}
+async function more(row,command){try{if(command==='publish'){await operate(row,'publish');return}if(command==='preview'){await api('/brand-ips/'+row.id+'/preview',{method:'POST'});previewItem.value=await brandDetail(row.id);previewOpen.value=true}else if(command==='history'){historyItem.value=row;history.value=await api('/brand-ips/'+row.id+'/history');historyOpen.value=true}else if(command==='delete'){await ElMessageBox.confirm('仅删除未发布草稿，不删除素材原文件。确定删除？','删除草稿',{type:'warning'});await api('/brand-ips/'+row.id+'?expectedVersion='+encodeURIComponent(row.draftVersion),{method:'DELETE'});await load()}}catch(e){if(e!=='cancel'&&e!=='close')error.value=e.message}}
 async function rollback(release){try{await ElMessageBox.confirm('恢复版本 '+release.release_id+' 的内容。当前上下架状态与草稿会保留，确定继续？','回滚内容',{type:'warning'});const row=await brandDetail(historyItem.value.id);await operate(row,'rollback',release.release_id);history.value=await api('/brand-ips/'+row.id+'/history')}catch(e){if(e!=='cancel'&&e!=='close')error.value=e.message}}
 onMounted(async()=>{await load();await nextTick();window.scrollTo(0,Number(sessionStorage.getItem('brand-ip-list-scroll')||0))})
 </script>

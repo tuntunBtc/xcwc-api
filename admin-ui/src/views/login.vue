@@ -3,8 +3,13 @@
 import {nestTest} from '@/api/nest-test'
 import useUserStore from '@/store/modules/user'
 const store=useUserStore(), router=useRouter(),route=useRoute();const username=ref(''),password=ref(''),busy=ref(false),error=ref('');
-function testDestination(){const target=route.query.redirect;return typeof target==='string' && /^\/brand-ip-nest\/[0-9a-f]{32}$/.test(target)?target:'/index'}
+function loginDestination(){
+  const target=route.query.redirect
+  if(typeof target!=='string')return '/index'
+  const {path,name}=router.resolve(target)
+  return ['NestInteractions','NestBackgrounds'].includes(name)&&/^\/brand-ip-nest\/[0-9a-f]{32}(?:\/backgrounds)?$/.test(path)?target:'/index'
+}
 watch(()=>route.query.nestError,reason=>{if(nestTest && reason)error.value='后台会话暂未建立。'+String(reason)},{immediate:true})
-async function submit(){if(busy.value)return;busy.value=true;error.value='';try{await store.login({username:username.value,password:password.value});await router.push(testDestination())}catch(e){error.value=e.message||'登录失败，请检查账号与密码'}finally{busy.value=false}}
+async function submit(){if(busy.value)return;busy.value=true;error.value='';try{await store.login({username:username.value,password:password.value});await router.push(loginDestination())}catch(e){error.value=e.message||'登录失败，请检查账号与密码'}finally{busy.value=false}}
 </script>
 <style scoped>.ops-login{min-height:100vh;display:grid;place-items:center;background:#f4f6f1;color:#25443d}.ops-login section{width:min(540px,90vw);background:white;padding:48px;border-radius:24px;box-shadow:0 16px 60px #173b3012}.brand{letter-spacing:3px;color:#6b8e79}h1{font-size:28px;margin:28px 0 12px}.el-form{margin-top:36px}.el-button{width:100%}.error{color:#a24136}</style>

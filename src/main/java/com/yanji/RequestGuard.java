@@ -27,7 +27,8 @@ public class RequestGuard extends OncePerRequestFilter {
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("X-Content-Type-Options", "nosniff");
         String route = request.getRequestURI().substring(request.getContextPath().length());
-        boolean cloud = request.getMethod().equals("POST") && route.startsWith("/bird/v1/me/pets/");
+        boolean cloud = request.getMethod().equals("POST") && (route.startsWith("/bird/v1/me/pets/") ||
+            route.startsWith("/bird/v1/me/character-diaries/"));
         boolean limited = cloud || route.endsWith("/claim") || route.endsWith("/adopt") ||
             (request.getMethod().equals("POST") && (route.startsWith("/bird/v1/auth/") || route.equals("/admin/v1/login") ||
                 route.equals("/bird/v1/checkins") || route.equals("/bird/v1/supplies/preview")));
