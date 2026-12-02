@@ -37,17 +37,19 @@ class PublicUploadStoreTest {
         store.close();verify(client).shutdown();
     }
 
-    @Test void testUploadsUseSeparatePrefixForWritesAndReads() throws Exception {
+    @Test void datedObjectPathsUseUnifiedPublicPrefixAndRejectInvalidMonths() throws Exception {
         OSS client=mock(OSS.class);
-        var store=new OssPublicUploadStore(client,BUCKET,true);
-        store.put(NAME,new byte[]{1},"image/png");
+        var store=new OssPublicUploadStore(client,BUCKET);
+        String dated="2026/11/"+NAME;
+        store.put(dated,new byte[]{1},"image/png");
         var put=org.mockito.ArgumentCaptor.forClass(PutObjectRequest.class);
         verify(client).putObject(put.capture());
-        assertThat(put.getValue().getKey()).isEqualTo("content/test/nest-interactions/"+NAME);
+        assertThat(put.getValue().getKey()).isEqualTo("content/public-uploads/"+dated);
         doThrow(new OSSException("fixture","NoSuchKey","request","host",null,null,null)).when(client).getObject(anyString(),anyString());
-        assertThat(store.find(NAME)).isEmpty();
-        verify(client).getObject(BUCKET,"content/test/nest-interactions/"+NAME);
-        verify(client,never()).getObject(BUCKET,"content/public-uploads/"+NAME);
+        assertThat(store.find(dated)).isEmpty();
+        verify(client).getObject(BUCKET,"content/public-uploads/"+dated);
+        assertThatThrownBy(()->store.find("2026/13/"+NAME)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(()->store.find("2026/11/01/"+NAME)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test void missingForbiddenAndOverLimitOssReadsAreDistinguished() throws Exception {

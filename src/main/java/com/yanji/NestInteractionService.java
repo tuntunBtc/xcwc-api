@@ -5,14 +5,12 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.text.Normalizer;
 import java.util.*;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-@ConditionalOnProperty(name="nest-interactions.enabled",havingValue="true")
 public class NestInteractionService {
     private static final Set<String> COMPANION = Set.of("awake_idle","fall_asleep","sleep_idle","wake_up","head_pat");
     private final JdbcTemplate db;
@@ -76,6 +74,41 @@ public class NestInteractionService {
         var s=snapshot(id,false);
         if(s.live()==null || BrandIpContent.character(content.published(),id)==null)throw ContentService.failure(HttpStatus.NOT_FOUND,"NEST_NOT_PUBLISHED");
         return new View(id,s.published(),s.published(),s.live());
+    }
+
+    public record Backgrounds(long version, JsonNode images) {}
+
+    public Backgrounds backgrounds(String id) {
+        var rows = db.query("SELECT version,images_json FROM nest_background_candidates WHERE character_id=?",
+            (rs,n) -> new Backgrounds(rs.getLong(1), content.parse(rs.getString(2))), id);
+        return rows.isEmpty() ? new Backgrounds(0, content.parse("[]")) : rows.getFirst();
+    }
+
+    public Backgrounds adminBackgrounds(String id) {
+        access.require("brand:read");
+        requireRole(id,false);
+        return backgrounds(id);
+    }
+
+    @Transactional public Backgrounds saveBackgrounds(String id, Long version, List<String> ids) {
+        var actor = access.require("brand:edit");
+        requireRole(id,true);
+        var old = backgrounds(id);
+        checkVersion(version,old.version());
+        if (ids == null || ids.size() > 64 || new HashSet<>(ids).size() != ids.size()) throw invalid("INVALID_BACKGROUND_LIST");
+        var images = (ArrayNode)content.parse("[]");
+        for (String assetId : ids) {
+            if (assetId == null) throw invalid("NEST_ASSET_ID_INVALID");
+            var item = images.addObject();
+            item.put("imageId",assetId);
+            attach(item,item,"image",false,new HashMap<>());
+        }
+        if (images.equals(old.images())) return old;
+        long next = old.version()+1;
+        if (old.version()==0) db.update("INSERT INTO nest_background_candidates(character_id,version,images_json) VALUES(?,?,?)",id,next,content.encode(images));
+        else db.update("UPDATE nest_background_candidates SET version=?,images_json=? WHERE character_id=?",next,content.encode(images),id);
+        content.audit(actor,"NEST_BACKGROUND_SAVE",id);
+        return new Backgrounds(next,images);
     }
 
     private ArrayNode normalize(JsonNode source,boolean publishing) {

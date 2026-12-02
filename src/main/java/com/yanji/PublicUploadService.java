@@ -21,6 +21,8 @@ import org.springframework.web.multipart.MultipartFile;
 public class PublicUploadService {
     static final int MAX_BYTES=50*1024*1024;
     public static final String READ_PATH="/bird/v1/oss/uploads/";
+    private static final java.time.ZoneId BEIJING=java.time.ZoneId.of("Asia/Shanghai");
+    private static final java.time.format.DateTimeFormatter MONTH_PATH=java.time.format.DateTimeFormatter.ofPattern("yyyy/MM");
     private final AdminAccess access;
     private final ObjectProvider<PublicUploadStore> stores;
     private final ObjectProvider<PublicUploadVerifier> verifiers;
@@ -28,7 +30,6 @@ public class PublicUploadService {
     private final TransactionTemplate transactions;
     private final String publicBase;
     private final Path directory;
-    @Value("${nest-interactions.enabled:false}") private boolean nestTest;
     private final boolean videoEnabled;
     private final PublicUploadVideoProbe videos;
     private final Semaphore uploadSlots=new Semaphore(1),readSlots=new Semaphore(2),verificationReadSlots=new Semaphore(1);
@@ -55,7 +56,7 @@ public class PublicUploadService {
 
     public record Uploaded(String id,String url,String mime,int width,int height,long size,String sha256) {}
     record Media(String mime,String extension,int width,int height) {}
-    public record Metadata(String filename,String mime,String sha256,long size,boolean ready) {}
+    public record Metadata(String filename,String objectPath,String mime,String sha256,long size,boolean ready) {}
     public static final class ReadFile implements AutoCloseable {
         private final Path path;private final Semaphore slot;private final AtomicBoolean closed=new AtomicBoolean();
         ReadFile(Path path,Semaphore slot){this.path=path;this.slot=slot;}
@@ -74,13 +75,16 @@ public class PublicUploadService {
             try(var source=file.getInputStream();var target=Files.newOutputStream(input)){PublicUploadFiles.copy(source,target,MAX_BYTES);}
             if(Files.size(input)==0)throw failure(HttpStatus.BAD_REQUEST,"PUBLIC_UPLOAD_FILE_REQUIRED");
             Media media=inspect(input);
-            String id=UUID.randomUUID().toString().replace("-", "");String filename=id+"."+media.extension();String url=publicBase+(nestTest?"/test":"")+READ_PATH+filename;
+            String id=UUID.randomUUID().toString().replace("-", "");String filename=id+"."+media.extension();
+            String objectPath=java.time.ZonedDateTime.now(BEIJING).format(MONTH_PATH)+"/"+filename;
+            String objectKey=OssPublicUploadStore.PREFIX+objectPath;
+            String url=publicBase+READ_PATH+filename;
             var result=new Uploaded(id,url,media.mime(),media.width(),media.height(),Files.size(input),PublicUploadFiles.sha256(input));
-            transactions.executeWithoutResult(status->db.update("INSERT INTO public_operational_upload(id,filename,url,mime,width,height,size_bytes,sha256,actor_id,status) VALUES(?,?,?,?,?,?,?,?,?,'UPLOADING')",
-                id,filename,url,media.mime(),media.width(),media.height(),result.size(),result.sha256(),actor.id()));
+            transactions.executeWithoutResult(status->db.update("INSERT INTO public_operational_upload(id,filename,object_key,url,mime,width,height,size_bytes,sha256,actor_id,status) VALUES(?,?,?,?,?,?,?,?,?,?,'UPLOADING')",
+                id,filename,objectKey,url,media.mime(),media.width(),media.height(),result.size(),result.sha256(),actor.id()));
             try {
-                store.putFile(filename,input,media.mime());readback=temporary();
-                if(!store.downloadTo(filename,readback)||Files.size(readback)!=result.size()||!PublicUploadFiles.sha256(readback).equals(result.sha256()))throw new IOException("OSS readback mismatch");
+                store.putFile(objectPath,input,media.mime());readback=temporary();
+                if(!store.downloadTo(objectPath,readback)||Files.size(readback)!=result.size()||!PublicUploadFiles.sha256(readback).equals(result.sha256()))throw new IOException("OSS readback mismatch");
                 Files.deleteIfExists(readback);readback=null;
                 transactions.executeWithoutResult(status->db.update("UPDATE public_operational_upload SET status='VERIFYING',verification_expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
                     java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(300)),id));
@@ -99,11 +103,17 @@ public class PublicUploadService {
     }
     public Metadata metadata(String filename) {
         try{PublicUploadStore.checkedFilename(filename);}catch(IllegalArgumentException e){throw failure(HttpStatus.NOT_FOUND,"PUBLIC_UPLOAD_NOT_FOUND");}
-        var rows=db.queryForList("SELECT mime,sha256,size_bytes,status FROM public_operational_upload WHERE filename=? AND (status='READY' OR (status='VERIFYING' AND verification_expires_at>CURRENT_TIMESTAMP))",filename);
+        var rows=db.queryForList("SELECT object_key,mime,sha256,size_bytes,status FROM public_operational_upload WHERE filename=? AND (status='READY' OR (status='VERIFYING' AND verification_expires_at>CURRENT_TIMESTAMP))",filename);
         if(rows.isEmpty())throw failure(HttpStatus.NOT_FOUND,"PUBLIC_UPLOAD_NOT_FOUND");
         var row=rows.getFirst();long size=((Number)row.get("size_bytes")).longValue();
         if(size<1||size>MAX_BYTES)throw failure(HttpStatus.SERVICE_UNAVAILABLE,"OSS_PUBLIC_READ_FAILED");
-        return new Metadata(filename,(String)row.get("mime"),(String)row.get("sha256"),size,"READY".equals(row.get("status")));
+        String objectPath=resolveObjectPath((String)row.get("object_key"),filename);
+        return new Metadata(filename,objectPath,(String)row.get("mime"),(String)row.get("sha256"),size,"READY".equals(row.get("status")));
+    }
+    private static String resolveObjectPath(String objectKey,String filename) {
+        if(objectKey==null||objectKey.isBlank())return filename;
+        String candidate=objectKey.startsWith(OssPublicUploadStore.PREFIX)?objectKey.substring(OssPublicUploadStore.PREFIX.length()):objectKey;
+        try{return PublicUploadStore.checkedObjectPath(candidate);}catch(IllegalArgumentException e){throw failure(HttpStatus.SERVICE_UNAVAILABLE,"OSS_PUBLIC_READ_FAILED");}
     }
     public ReadFile read(Metadata metadata) {
         var store=stores.getIfAvailable();if(store==null)throw failure(HttpStatus.SERVICE_UNAVAILABLE,"OSS_UPLOAD_NOT_CONFIGURED");
@@ -112,7 +122,7 @@ public class PublicUploadService {
         Path target=null;
         try {
             target=temporary();
-            if(!store.downloadTo(metadata.filename(),target)||Files.size(target)!=metadata.size()||!PublicUploadFiles.sha256(target).equals(metadata.sha256()))throw new IOException("Public object integrity mismatch");
+            if(!store.downloadTo(metadata.objectPath(),target)||Files.size(target)!=metadata.size()||!PublicUploadFiles.sha256(target).equals(metadata.sha256()))throw new IOException("Public object integrity mismatch");
             return new ReadFile(target,slot);
         }catch(IOException|RuntimeException e){remove(target);slot.release();throw failure(HttpStatus.SERVICE_UNAVAILABLE,"OSS_PUBLIC_READ_FAILED");}
     }

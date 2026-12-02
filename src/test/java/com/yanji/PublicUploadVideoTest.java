@@ -37,7 +37,7 @@ class PublicUploadVideoTest {
         String token="adm_"+users.randomKey(32);admin="Bearer "+token;
         db.update("INSERT INTO admin_session(token_hash,user_id,expires_at) VALUES(?,?,?)",RegistrationService.digest(token),actor,java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(3600)));
         try(var in=getClass().getResourceAsStream("/public-upload-fixture.mp4")){clip=in.readAllBytes();}
-        doAnswer(call->{String name=call.getArgument(0);Path saved=directory.resolve(name);Files.copy((Path)call.getArgument(1),saved,StandardCopyOption.REPLACE_EXISTING);objects.put(name,saved);return null;}).when(store).putFile(anyString(),any(),anyString());
+        doAnswer(call->{String name=call.getArgument(0);Path saved=directory.resolve(name);Files.createDirectories(saved.getParent());Files.copy((Path)call.getArgument(1),saved,StandardCopyOption.REPLACE_EXISTING);objects.put(name,saved);return null;}).when(store).putFile(anyString(),any(),anyString());
         when(store.downloadTo(anyString(),any())).thenAnswer(call->{Path source=objects.get(call.getArgument(0));if(source==null)return false;Files.copy(source,call.getArgument(1),StandardCopyOption.REPLACE_EXISTING);return true;});
         doAnswer(call->{String path=java.net.URI.create(call.getArgument(0)).getPath();mvc.perform(get(path).header("Range","bytes=0-15")).andExpect(status().isPartialContent()).andExpect(header().string("Cache-Control","no-store"));return null;}).when(verifier).verifyFile(anyString(),any(),anyString());
     }
@@ -118,8 +118,9 @@ class PublicUploadVideoTest {
     }
     @Test void twoPublicReadsCannotStarveVerificationAndSlotsRecover() throws Exception {
         String path=upload(new MockMultipartFile("file","tiny.mp4","video/mp4",clip));String filename=path.substring(path.lastIndexOf('/')+1);
+        String objectPath=objects.keySet().stream().filter(k->k.endsWith("/"+filename)||k.equals(filename)).findFirst().orElseThrow();
         var entered=new CountDownLatch(2);var release=new CountDownLatch(1);
-        when(store.downloadTo(eq(filename),any())).thenAnswer(call->{entered.countDown();assertThat(release.await(15,TimeUnit.SECONDS)).isTrue();Files.copy(objects.get(filename),call.getArgument(1),StandardCopyOption.REPLACE_EXISTING);return true;});
+        when(store.downloadTo(eq(objectPath),any())).thenAnswer(call->{entered.countDown();assertThat(release.await(15,TimeUnit.SECONDS)).isTrue();Files.copy(objects.get(objectPath),call.getArgument(1),StandardCopyOption.REPLACE_EXISTING);return true;});
         try(var executor=Executors.newFixedThreadPool(2)){
             var first=executor.submit(()->mvc.perform(get(path)).andReturn().getResponse().getStatus());var second=executor.submit(()->mvc.perform(get(path)).andReturn().getResponse().getStatus());
             try{

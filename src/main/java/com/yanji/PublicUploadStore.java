@@ -23,4 +23,8 @@ public interface PublicUploadStore {
         if(filename==null||!filename.matches("[0-9a-f]{32}\\.(png|jpg|webp|mp4)"))throw new IllegalArgumentException("Invalid public upload filename");
         return filename;
     }
+    static String checkedObjectPath(String objectPath) {
+        if(objectPath==null||!objectPath.matches("(?:[0-9]{4}/(?:0[1-9]|1[0-2])/)?[0-9a-f]{32}\\.(png|jpg|webp|mp4)"))throw new IllegalArgumentException("Invalid public upload object path");
+        return objectPath;
+    }
 }

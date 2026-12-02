@@ -46,7 +46,21 @@ export default defineConfig(({ mode, command }) => {
       host: '127.0.0.1',
       open: false,
       proxy: {
-        '/admin/v1': { target: baseUrl, changeOrigin: true },
+        '/admin/v1': { target: process.env.XCWH_ADMIN_API_TARGET || 'https://47.114.216.18', changeOrigin: true },
+        '^/bird/v1/oss/uploads/[0-9a-f]{32}\\.(?:mp4|png|jpg|jpeg|webp)(?:\\?.*)?$': {
+          target: 'https://assets.xinchengip.com',
+          changeOrigin: true
+        },
+        ...(process.env.VITE_NEST_INTERACTIONS_TEST === 'true' ? {
+          '/test/admin/v1': {
+            target: 'https://47.114.216.18',
+            changeOrigin: true
+          },
+          '^/test/bird/v1/oss/uploads/[0-9a-f]{32}\\.(?:mp4|png|jpg|jpeg|webp)(?:\\?.*)?$': {
+            target: 'https://api.xinchengip.com',
+            changeOrigin: true
+          }
+        } : {}),
         // https://cn.vitejs.dev/config/#server-proxy
          // springdoc proxy
          '^/v3/api-docs/(.*)': {

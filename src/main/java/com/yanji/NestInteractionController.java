@@ -1,22 +1,20 @@
 package com.yanji;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@ConditionalOnProperty(name="nest-interactions.enabled",havingValue="true")
 public class NestInteractionController {
     static final String ADMIN="/admin/v1/bird/brand-ips/{id}/nest-interactions";
     private final NestInteractionService service;
-    private final PublicUploadReadController uploads;
-    public NestInteractionController(NestInteractionService service,PublicUploadReadController uploads){this.service=service;this.uploads=uploads;}
-    @RequestMapping(value="/test/bird/v1/oss/uploads/{filename}",method={RequestMethod.GET,RequestMethod.HEAD})
-    public void testUpload(@PathVariable String filename,jakarta.servlet.http.HttpServletRequest request,jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
-        uploads.download(filename,request,response);
-    }
+    public NestInteractionController(NestInteractionService service){this.service=service;}
     public record Draft(Long expectedVersion,JsonNode actions){}
     public record Publish(Long expectedVersion){}
+    public record BackgroundDraft(Long expectedVersion, java.util.List<String> imageIds) {}
+    static final String BACKGROUNDS="/admin/v1/bird/brand-ips/{id}/background-candidates";
+    @GetMapping(BACKGROUNDS) public Object backgrounds(@PathVariable String id){return service.adminBackgrounds(id);}
+    @PutMapping(BACKGROUNDS) public Object backgrounds(@PathVariable String id,@RequestBody BackgroundDraft draft){return service.saveBackgrounds(id,draft.expectedVersion(),draft.imageIds());}
+    @GetMapping("/bird/v1/background-candidates/{id}") public Object previewBackgrounds(@PathVariable String id){return service.backgrounds(id);}
     @GetMapping(ADMIN) public Object draft(@PathVariable String id){return service.draft(id);}
     @PutMapping(ADMIN) public Object save(@PathVariable String id,@RequestBody Draft draft){return service.save(id,draft.expectedVersion(),draft.actions());}
     @PostMapping(ADMIN+"/publish") public Object publish(@PathVariable String id,@RequestBody Publish command){return service.publish(id,command.expectedVersion());}

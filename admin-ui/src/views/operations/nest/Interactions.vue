@@ -1,6 +1,6 @@
 <template>
 <section class="nest-admin">
-  <header><el-button link @click="back">‹ 品牌 IP 管理</el-button><h2>{{ bird?.name || '小鸟 IP' }} · 小窝互动</h2><p>测试环境 · 草稿 {{ version }} 版 · 已发布 {{ published || '无' }}</p></header>
+  <header><el-button link @click="back">‹ 品牌 IP 管理</el-button><h2>{{ bird?.name || '小鸟 IP' }} · 小窝互动</h2><p>草稿 {{ version }} 版 · 已发布 {{ published || '无' }}</p></header>
   <el-alert v-if="error" :title="error" type="error" :closable="false"/>
   <div v-if="!loaded"><el-button :loading="loading" @click="load">重新读取</el-button></div>
   <template v-else>
@@ -23,7 +23,7 @@
     </section></fieldset><aside><h3>小窝试玩</h3><div ref="monitor"></div></aside></div>
   </template>
   <input ref="fileInput" hidden type="file" @change="fromFile">
-  <el-dialog v-model="libraryOpen" title="选用已有测试素材"><el-button v-for="item in library" :key="item.videoId" :disabled="busy" @click="useExisting(item)">{{item.name}}</el-button></el-dialog>
+  <el-dialog v-model="libraryOpen" title="选用已有素材"><el-button v-for="item in library" :key="item.videoId" :disabled="busy" @click="useExisting(item)">{{item.name}}</el-button></el-dialog>
   <el-dialog v-model="previewOpen" :title="previewTitle" destroy-on-close @closed="closeClip"><video v-if="previewOpen" :src="previewUrl" :muted="previewMuted" controls autoplay playsinline class="single" @canplay="frameQueue.resume()" @error="frameQueue.resume()"/></el-dialog>
 </section>
 </template>
@@ -33,7 +33,6 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import {ElMessageBox} from 'element-plus'
 import {api} from '@/api/operations'
 import {canBrand,brandDetail} from '@/api/brand-ip'
-import {nestTest} from '@/api/nest-test'
 import useUserStore from '@/store/modules/user'
 import {createNestPlayer} from './player'
 import {frames} from './frames'
@@ -50,22 +49,21 @@ const editable=canBrand('edit'),uploadable=editable && user.permissions.includes
 const nestErrors={
   NEST_VERSION_CONFLICT:'其他管理员已修改这份草稿，请核对最新版本。',
   NEST_ACTIVE_MEDIA_INCOMPLETE:'启用中的动作需要视频、首帧和尾帧，请补齐或停用该动作。',
-  NEST_ASSET_NOT_READY:'选用的素材尚未在测试素材库就绪，请重新上传。',
+  NEST_ASSET_NOT_READY:'选用的素材尚未在素材库就绪，请重新上传。',
   NEST_ASSET_KIND_INVALID:'视频和图片类型不匹配，请核对素材。',
   NEST_FRAME_DIMENSIONS_INVALID:'首尾帧图片尺寸须与该视频一致。',
   NEST_ACTION_NAME_INVALID:'动作名称应唯一，且为 1 至 20 个字。',
   NEST_DRAFT_EMPTY:'请先配置并保存互动草稿。',
-  OSS_UPLOAD_NOT_CONFIGURED:'测试 OSS 上传服务尚未配置。'
+  OSS_UPLOAD_NOT_CONFIGURED:'OSS 上传服务尚未配置。'
 }
 const reason=e=>nestErrors[e.code] || e.message+(e.code?'（'+e.code+'）':'')
 const blank=(actionCode,name,group)=>({actionCode,name,group,enabled:false,sound:true,videoId:null,firstFrameId:null,lastFrameId:null})
-// Cookies and private server origins stay out of the media player. The local test gateway
-// only forwards content-addressed paths to the same isolated backend as the editor.
+// Route content-addressed OSS paths through the same-origin proxy / backend to avoid exposing cookies or CORS failures.
 function mediaPath(url) {
   if(!url)return ''
   try {
     const path=new URL(url,location.origin).pathname
-    return /^\/test\/bird\/v1\/oss\/uploads\/[0-9a-f]{32}\.(?:mp4|png|jpg|jpeg|webp)$/.test(path)?path:''
+    return /^\/(?:test\/)?bird\/v1\/oss\/uploads\/[0-9a-f]{32}\.(?:mp4|png|jpg|jpeg|webp)$/.test(path)?path:''
   } catch {return ''}
 }
 const base=()=>builtinCodes.map((code,i)=>blank(code,names[i],i<5?'daily':i<7?'food':'emotion'))
@@ -86,7 +84,7 @@ function refreshPlayer(){
   player=createNestPlayer(monitor.value,{birdId,title:bird.value.name,actionCodes:rows.map(a=>a.actionCode),resolveClip:(id,code)=>id===birdId && mediaPath(rows.find(a=>a.actionCode===code && a.enabled)?.videoUrl) || null,soundEnabled:rows.map(a=>a.sound),extraActions:rows.slice(8).map((a,i)=>({slot:i+8,label:a.name,group:a.group}))})
 }
 async function load(){
-  if(!nestTest || loading.value)return
+  if(loading.value)return
   loading.value=true;error.value=''
   try{
     const [item,draft]=await Promise.all([brandDetail(birdId),api(endpoint)])
@@ -95,7 +93,7 @@ async function load(){
     const saved=sessionStorage.getItem(backupKey)
     recovery.value=saved?JSON.parse(saved):null
     status.value='已读取服务端草稿';await nextTick();refreshPlayer()
-  }catch(e){error.value='读取测试草稿失败。'+e.message}finally{loading.value=false}
+  }catch(e){error.value='读取草稿失败。'+e.message}finally{loading.value=false}
 }
 function changed(){
   revision++;dirty.value=true;error.value='';status.value='正在等待自动保存…';backup();refreshPlayer()
@@ -127,13 +125,13 @@ function downloadBackup(){const url=URL.createObjectURL(new Blob([JSON.stringify
 function discardBackup(){sessionStorage.removeItem(backupKey);recovery.value=null;error.value=''}
 async function confirm(text){try{await ElMessageBox.confirm(text,'请确认',{confirmButtonText:'确认',cancelButtonText:'取消'});return true}catch{return false}}
 async function publish(){
-  if(!canBrand('publish') || busy.value || !await confirm('将当前整套互动发布到测试环境？停用的动作不会出现在发布结果中。'))return
+  if(!canBrand('publish') || busy.value || !await confirm('将当前整套互动发布？停用的动作不会出现在发布结果中。'))return
   publishing.value=true
   try{clearTimeout(timer);await save();if(dirty.value || conflict.value)return
     const incomplete=actions.value.filter(a=>a.enabled && (!a.videoId || !a.firstFrameId || !a.lastFrameId));
     if(incomplete.length){error.value='请先为启用的动作补齐视频和首尾帧，或将其停用：'+incomplete.map(a=>a.name).join('、');return}
     const result=await api(endpoint+'/publish',{method:'POST',body:{expectedVersion:version.value}})
-    error.value='';version.value=result.version;published.value=result.publishedVersion;status.value='整只鸟的互动已发布到测试环境'
+    error.value='';version.value=result.version;published.value=result.publishedVersion;status.value='整只鸟的互动已发布'
   }catch(e){error.value='发布失败。'+reason(e)}
   finally{publishing.value=false}
 }
@@ -152,7 +150,7 @@ function useExisting(selected){
 }
 function pick(a,key){mediaTarget={a,key};fileInput.value.accept=key==='video'?'video/mp4,.mp4':'image/png,image/jpeg,image/webp';fileInput.value.value='';fileInput.value.click()}
 async function upload(file,name){
-  if(!nestTest || !uploadable)throw Error('当前测试账号缺少素材上传权限')
+  if(!uploadable)throw Error('当前账号缺少素材上传权限')
   const form=new FormData();form.append('file',file,name)
   return api('/oss/uploads',{method:'POST',body:form,timeoutMs:180000})
 }
@@ -164,12 +162,12 @@ async function fromFile(e){
   try{
     if(file.size===0 || file.size>50*1024*1024)throw Error('文件应为 50 MiB 以内的非空素材')
     if(key==='video'){
-      status.value='正在提取视频首尾帧并上传测试素材…'
+      status.value='正在提取视频首尾帧并上传素材…'
       const pair=await frames.extractPair(url)
       const video=await upload(file,file.name),first=await upload(pair.first,'first.png'),last=await upload(pair.last,'last.png')
       Object.assign(a,{videoId:video.id,videoUrl:video.url,videoCode:'vid_'+video.sha256,firstFrameId:first.id,firstFrameUrl:first.url,lastFrameId:last.id,lastFrameUrl:last.url})
     }else{
-      status.value='正在上传测试图片…'
+      status.value='正在上传图片…'
       if(a.videoUrl){
         const [img,vid]=await Promise.all([frames.imageSize(file),frames.videoSize(mediaPath(a.videoUrl))])
         if(img.width!==vid.width || img.height!==vid.height)throw Error('图片尺寸须与当前视频一致')

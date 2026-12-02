@@ -3,7 +3,7 @@
 import {nestTest} from '@/api/nest-test'
 import useUserStore from '@/store/modules/user'
 const store=useUserStore(), router=useRouter(),route=useRoute();const username=ref(''),password=ref(''),busy=ref(false),error=ref('');
-function testDestination(){const target=route.query.redirect;return nestTest && typeof target==='string' && /^\/brand-ip-nest\/[0-9a-f]{32}$/.test(target)?target:'/index'}
+function testDestination(){const target=route.query.redirect;return typeof target==='string' && /^\/brand-ip-nest\/[0-9a-f]{32}$/.test(target)?target:'/index'}
 watch(()=>route.query.nestError,reason=>{if(nestTest && reason)error.value='后台会话暂未建立。'+String(reason)},{immediate:true})
 async function submit(){if(busy.value)return;busy.value=true;error.value='';try{await store.login({username:username.value,password:password.value});await router.push(testDestination())}catch(e){error.value=e.message||'登录失败，请检查账号与密码'}finally{busy.value=false}}
 </script>

@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(properties={"nest-interactions.enabled=true","spring.datasource.url=jdbc:h2:mem:nestactions;MODE=MySQL;DB_CLOSE_DELAY=-1"})
+@SpringBootTest(properties={"spring.datasource.url=jdbc:h2:mem:nestactions;MODE=MySQL;DB_CLOSE_DELAY=-1"})
 @AutoConfigureMockMvc @ActiveProfiles("test")
 class NestInteractionTest {
     @Autowired MockMvc mvc;
@@ -38,6 +38,13 @@ class NestInteractionTest {
         db.update("UPDATE content_workspace SET draft=?,published_id='testrel' WHERE id=1",role);
         db.update("INSERT INTO content_release(id,workspace_version,payload,actor_id,created_at) VALUES('testrel',1,?,?,CURRENT_TIMESTAMP)",role,actor);
         asset(video,"video/mp4",1080,actor);asset(frame,"image/png",1080,actor);asset(bad,"image/png",100,actor);
+        String backgrounds=adminUrl.replace("nest-interactions","background-candidates");
+        String images="{\"expectedVersion\":0,\"imageIds\":[\""+frame+"\",\""+bad+"\"]}";
+        mvc.perform(put(backgrounds).header("Authorization",admin).contentType("application/json").content(images.replace(frame,video))).andExpect(status().isBadRequest());
+        mvc.perform(put(backgrounds).header("Authorization",admin).contentType("application/json").content(images)).andExpect(status().isOk());
+        mvc.perform(put(backgrounds).header("Authorization",admin).contentType("application/json").content(images)).andExpect(status().isConflict());
+        mvc.perform(get("/bird/v1/background-candidates/testrole")).andExpect(jsonPath("$.images[1].imageId").value(bad));
+        mvc.perform(get("/bird/v1/background-candidates/other")).andExpect(jsonPath("$.images.length()").value(0));
         String action="""
             {"actionCode":"eat","name":"吃饭","group":"food","sound":false,"enabled":true,"videoId":"%s","firstFrameId":"%s","lastFrameId":"%s","videoUrl":"https://spoof.test/untrusted"}
             """.formatted(video,frame,frame);

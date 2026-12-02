@@ -3937,6 +3937,50 @@ paths:
       responses:
         '200': *nestResponse
         '404': {description: 未启用、角色未发布或尚无已发布配置}
+  /admin/v1/bird/brand-ips/{id}/background-candidates:
+    parameters: *nestParameters
+    get:
+      summary: 读取角色候选背景
+      security: [{adminBearer: []}]
+      responses:
+        '200': &backgroundList
+          description: 有序候选图及配置版本
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: integer}
+                  images:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        imageId: {type: string}
+                        imageUrl: {type: string}
+    put:
+      summary: 按版本保存已上传的 OSS 候选图
+      security: [{adminBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, imageIds]
+              properties:
+                expectedVersion: {type: integer}
+                imageIds: {type: array, maxItems: 64, uniqueItems: true, items: {type: string}}
+      responses:
+        '200': *backgroundList
+        '409': {description: 版本冲突}
+  /bird/v1/background-candidates/{id}:
+    parameters: *nestParameters
+    get:
+      summary: 小窝开发版读取角色候选背景
+      responses:
+        '200': *backgroundList
+
 components:
   headers:
     ShopCacheControl:

@@ -83,10 +83,20 @@ class PublicUploadTest {
             .andExpect(content().contentType("image/png")).andExpect(header().string("X-Content-Type-Options","nosniff"));
         String id=result.path("id").asText();
         assertThat(db.queryForObject("SELECT status FROM public_operational_upload WHERE id=?",String.class,id)).isEqualTo("READY");
+        String storedKey=db.queryForObject("SELECT object_key FROM public_operational_upload WHERE id=?",String.class,id);
+        assertThat(storedKey).matches("content/public-uploads/[0-9]{4}/(?:0[1-9]|1[0-2])/"+id+"\\.png");
+        String relativePath=storedKey.substring("content/public-uploads/".length());
         assertThat(db.queryForObject("SELECT COUNT(*) FROM sys_oper_log WHERE title='UPLOAD_PUBLIC_OSS' AND oper_param LIKE ? AND status=0",
             Integer.class,id+"%")).isEqualTo(1);
-        verify(store).putFile(eq(id+".png"),any(Path.class),eq("image/png"));
+        verify(store).putFile(eq(relativePath),any(Path.class),eq("image/png"));
         verify(verifier).verifyFile(eq(url),any(Path.class),eq("image/png"));
+        // Verify backward compatibility when legacy rows have NULL object_key (flat path).
+        String legacyId="f".repeat(32);String legacyFile=legacyId+".png";
+        objects.put(legacyFile,png);
+        db.update("INSERT INTO public_operational_upload(id,filename,object_key,url,mime,width,height,size_bytes,sha256,actor_id,status) VALUES(?,?,NULL,?,?,?,?,?,?,?,?)",
+            legacyId,legacyFile,"https://assets.example.test/bird/v1/oss/uploads/"+legacyFile,"image/png",12,10,png.length,
+            result.path("sha256").asText(),db.queryForObject("SELECT actor_id FROM public_operational_upload WHERE id=?",Long.class,id),"READY");
+        mvc.perform(get("/bird/v1/oss/uploads/"+legacyFile)).andExpect(status().isOk()).andExpect(content().bytes(png));
     }
 
     @Test void jpegAndWebpAreDecodedAndServedWithTheirActualMime() throws Exception {
