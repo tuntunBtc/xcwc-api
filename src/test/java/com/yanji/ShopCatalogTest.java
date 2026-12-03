@@ -70,7 +70,7 @@ class ShopCatalogTest {
             assertThat(item.detailImageUrl()).isEqualTo(expected.path("detailImageUrl").asText());
             assertThat(item.purchaseUrl()).isEqualTo(expected.path("purchaseUrl").isTextual()?expected.path("purchaseUrl").asText():null);
             assertThat(item.closeHotspot()).isNotNull();
-            expectedCities.putIfAbsent(expected.path("cityCode").asText(),expected.path("cityName").asText());
+            expectedCities.putIfAbsent(expected.path("cityCode").asText().toLowerCase(java.util.Locale.ROOT),expected.path("cityName").asText());
         }
         assertThat(service.products(null,"default",1,100).cities()).containsExactlyElementsOf(
             expectedCities.entrySet().stream().map(e->new ShopCatalogService.City(e.getKey(),e.getValue())).toList());
@@ -105,6 +105,7 @@ class ShopCatalogTest {
         assertThat(jigong.sortOrder()).isEqualTo(170);
         for(var item:List.of(baitou,jigong)) {
             assertThat(item.cityCode()).isEqualTo("hangzhou");
+            assertThat(item.cityKey()).isEqualTo("HANGZHOU");
             assertThat(item.cityName()).isEqualTo("杭州");
         }
     }
@@ -135,6 +136,7 @@ class ShopCatalogTest {
         assertThat(page.items()).extracting(ShopCatalogService.Product::id).containsExactly("z");
         assertThat(page.total()).isEqualTo(2);assertThat(page.page()).isEqualTo(2);assertThat(page.pageSize()).isEqualTo(1);
         assertThat(page.cities()).extracting(ShopCatalogService.City::code).containsExactly("suzhou","hangzhou");
+        assertThat(service.products("HANGZHOU","default",2,1)).isEqualTo(page);
         assertThat(service.products(null,"default",Integer.MAX_VALUE,100).items()).isEmpty();
         assertThat(service.products("unknown","default",1,20).items()).isEmpty();
     }
@@ -198,7 +200,7 @@ class ShopCatalogTest {
     }
     @Test void invalidQueriesAndMissingProductsCannotBeHiddenByMatchingWildcard() throws Exception {
         var mvc=MockMvcBuilders.standaloneSetup(new ShopController(service(List.of(),List.of()))).build();
-        for(String query:List.of("?page=0","?page=abc","?pageSize=101","?sort=sales","?city=UPPER")) {
+        for(String query:List.of("?page=0","?page=abc","?pageSize=101","?sort=sales","?city=bad!code")) {
             mvc.perform(get("/bird/v1/shop/products"+query).header("If-None-Match","*"))
                 .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control","no-store"))
                 .andExpect(header().doesNotExist("ETag"));
@@ -222,7 +224,7 @@ class ShopCatalogTest {
         assertThatThrownBy(()->service(List.of(product("a","hangzhou","69.00",0),other),List.of())).isInstanceOf(IllegalStateException.class);
     }
     @Test void rejectsInvalidPrices() throws Exception {
-        for(String price:List.of("0", "-1", "69.001", "1000000.00"))
+        for(String price:List.of("0", "-1", "69.001", "69.000000000000000001", "1000000.00"))
             assertThatThrownBy(()->service(List.of(product("a","hangzhou",price,0)),List.of())).isInstanceOf(IllegalStateException.class);
         var missing=product("a","hangzhou","69.00",0);missing.remove("price");
         assertThatThrownBy(()->service(List.of(missing),List.of())).isInstanceOf(IllegalStateException.class);
@@ -291,8 +293,12 @@ class ShopCatalogTest {
         var result=mvc.perform(get("/bird/v1/shop/products/a")).andExpect(status().isOk()).andReturn();
         assertThat(mapper.readTree(result.getResponse().getContentAsByteArray()).get("purchaseUrl").isNull()).isTrue();
     }
-    @Test void rejectsUnknownSalesFieldsSchemaVersionAndMalformedJson() throws Exception {
+    @Test void acceptsConfiguredSalesAndRejectsMalformedOrUnknownFields() throws Exception {
         var item=product("a","hangzhou","69.00",0);item.put("sales",10);
+        assertThat(service(List.of(item),List.of()).product("a").sales()).isEqualTo(10);
+        item.put("sales",10.5);
+        assertThatThrownBy(()->service(List.of(item),List.of())).isInstanceOf(IllegalStateException.class);
+        item.put("sales",10);item.put("unknownField",11);
         assertThatThrownBy(()->service(List.of(item),List.of())).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(()->new ShopCatalogService(mapper,"{\"schemaVersion\":2,\"products\":[],\"banners\":[]}".getBytes(StandardCharsets.UTF_8))).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(()->new ShopCatalogService(mapper,"{\"schemaVersion\":1,\"schemaVersion\":1,\"products\":[],\"banners\":[]}".getBytes(StandardCharsets.UTF_8))).isInstanceOf(IllegalStateException.class);

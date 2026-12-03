@@ -7,6 +7,10 @@
       <el-tab-pane v-for="g in groups" :key="g.key" :label="g.label" :name="g.key" />
       <el-tab-pane label="素材库" name="assets"/><el-tab-pane label="实体关联" name="entities"/><el-tab-pane label="发布历史" name="history"/><el-tab-pane v-if="can('content:audit')" label="操作记录" name="audit"/>
     </el-tabs>
+    <el-alert v-if="tab==='products'" title="此处维护历史内容版本中的商品草稿。商城陈列请在商品管理中维护。"
+      type="info" show-icon :closable="false" class="notice">
+      <router-link class="shop-entry" to="/shop/products">打开商品管理</router-link>
+    </el-alert>
     <section v-if="isContent" class="editor-grid">
       <aside class="item-list"><div class="list-heading"><b>{{group.label}}</b><el-button @click="add" size="small" :disabled="!can('content:edit')">新增</el-button></div>
         <el-input v-model="search" placeholder="搜索名称" clearable />
@@ -65,7 +69,7 @@ import useUserStore from '@/store/modules/user'
 import AssetSelect from './components/AssetSelect.vue'
 import ProtectedImage from './components/ProtectedImage.vue'
 const user=useUserStore();const can=p=>user.permissions.includes(p)
-const groups=[{key:'characters',label:'角色 IP'},{key:'appearances',label:'整套造型'},{key:'accessories',label:'独立饰品'},{key:'pages',label:'背景与 Banner'},{key:'products',label:'商品'}]
+const groups=[{key:'characters',label:'角色 IP'},{key:'appearances',label:'整套造型'},{key:'accessories',label:'独立饰品'},{key:'pages',label:'背景与 Banner'},{key:'products',label:'历史商品草稿'}]
 const pageNames={nestDefault:'小窝默认',city:'城市',shop:'商城',profile:'我的'},pageName=id=>pageNames[id]
 const slots=[['normal','正常'],['happy','开心'],['hungry','饥饿'],['thirsty','口渴'],['lonely','需要陪伴'],['shy','害羞'],['angry','生气'],['crying','大哭'],['confused','疑惑'],['veryHappy','很开心']]
 const doc=ref({schemaVersion:1,characters:[],appearances:[],accessories:[],pages:[],products:[]}),version=ref('0'),published=ref(''),dirty=ref(false),loading=ref(false),busy=ref(false),error=ref(''),tab=ref('characters'),selected=ref(null),search=ref(''),assets=ref([]),history=ref([]),entities=ref([]),audits=ref([])
@@ -103,5 +107,6 @@ onMounted(()=>{refresh();window.addEventListener('beforeunload',beforeUnload)})
 onBeforeUnmount(()=>window.removeEventListener('beforeunload',beforeUnload))
 </script>
 <style scoped>
+.shop-entry{color:var(--el-color-primary);text-decoration:underline}
 .ops-page{padding:28px;max-width:1500px;margin:auto;color:#253b35}.ops-header{display:flex;justify-content:space-between;align-items:center;gap:24px;margin-bottom:28px}.eyebrow{color:#718d7e;letter-spacing:2px;font-size:12px}h1{font-size:26px;margin:8px 0}h2{font-size:20px}.muted{color:#78857f;font-size:13px;line-height:1.7}.actions{display:flex;flex-wrap:wrap;gap:4px}.overview{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:24px}.overview>div{background:#f1f6f2;border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:8px}.overview b{font-size:27px}.overview span{font-size:13px;color:#718176}.editor-grid{display:grid;grid-template-columns:270px 1fr;gap:24px}.item-list{border-right:1px solid #e6ece8;padding-right:20px}.list-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}.item{display:flex;flex-direction:column;width:100%;gap:8px;text-align:left;padding:16px;margin-top:8px;background:white;border:1px solid #e9efeb;border-radius:10px;cursor:pointer}.item small{font-size:10px;color:#909b95;overflow:hidden;text-overflow:ellipsis}.item.selected{border-color:#6b9b83;background:#f2f8f3}.item span{font-size:11px;color:#8e6c37}.edit-card{background:white;border:1px solid #e9efeb;border-radius:14px;padding:24px}.two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px}.fit{padding:16px;background:#f7f9f7;margin-bottom:12px}.fit-numbers{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:12px}.fit-numbers .el-input-number{width:100%}.asset-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px;margin-top:20px}.asset-grid>div{display:flex;flex-direction:column;gap:8px;overflow:hidden}.asset-grid img{width:100%;height:140px;object-fit:contain;background:#f4f6f1}.notice{margin-bottom:20px}.preview-stage{position:relative;width:360px;height:360px;max-width:100%;margin:20px auto;background:#f3f7f2;border-radius:20px;overflow:hidden}.preview-bg,.preview-bird{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.preview-bg{object-fit:cover}.preview-bird{z-index:20}.preview-extra{position:absolute;object-fit:contain}.page-thumb{width:120px;height:160px;object-fit:contain;margin:8px}input[type=file]{margin:18px 0}@media(max-width:900px){.ops-header{display:block}.overview{grid-template-columns:repeat(3,1fr)}.editor-grid{grid-template-columns:1fr}.item-list{border-right:0}.two-col{grid-template-columns:1fr}.ops-page{padding:16px}}
 </style>

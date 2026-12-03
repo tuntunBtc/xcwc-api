@@ -6,8 +6,8 @@
     </header>
 
     <el-form inline class="filters" @submit.prevent="search">
-      <el-form-item label="商品名称 / ID">
-        <el-input v-model="filters.q" clearable placeholder="输入商品名称或 ID" maxlength="80"/>
+      <el-form-item label="商品名称 / ID / IP">
+        <el-input v-model="filters.q" clearable placeholder="输入名称、ID 或 IP Code" maxlength="80"/>
       </el-form-item>
       <el-form-item label="城市">
         <el-select v-model="filters.city" clearable placeholder="全部城市" class="filter-select">
@@ -38,11 +38,27 @@
           </el-image>
         </template>
       </el-table-column>
-      <el-table-column prop="title" label="商品名称" min-width="150" show-overflow-tooltip/>
-      <el-table-column prop="id" label="商品 ID" min-width="154" show-overflow-tooltip/>
+      <el-table-column label="商品名称" min-width="165" show-overflow-tooltip>
+        <template #default="{row}">
+          <span class="title-cell">{{ row.title }}</span>
+          <el-tag v-if="row.badge" size="small" type="warning" effect="plain" class="badge-tag">{{ row.badge }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="IP CODE" min-width="154" show-overflow-tooltip>
+        <template #default="{row}">
+          <el-button v-if="row.ipCode" link type="primary" @click="goToBrandIp(row.ipCode)">
+            <el-tag size="small" effect="plain">{{ row.ipCode }}</el-tag>
+          </el-button>
+          <span v-else class="muted">未关联</span>
+        </template>
+      </el-table-column>
+      <el-table-column prop="id" label="商品 ID" min-width="136" show-overflow-tooltip/>
       <el-table-column prop="cityName" label="城市" width="86"/>
-      <el-table-column label="金额" width="105" align="right">
-        <template #default="{row}">{{ money(row.price) }}</template>
+      <el-table-column label="金额" width="112" align="right">
+        <template #default="{row}">
+          <div>{{ money(row.price) }}</div>
+          <div v-if="row.originalPrice!=null" class="original-price">{{ money(row.originalPrice) }}</div>
+        </template>
       </el-table-column>
       <el-table-column label="销量" width="85" align="right">
         <template #default="{row}">{{ count(row.sales) }}</template>
@@ -80,12 +96,19 @@
           <h2>{{ detail.title }}</h2><el-tag :type="detail.enabled?'success':'info'">{{ statusText(detail) }}</el-tag>
         </div>
         <el-descriptions :column="2" border class="detail-data">
+          <el-descriptions-item label="IP CODE">
+            <el-button v-if="detail.ipCode" link type="primary" @click="goToBrandIp(detail.ipCode)">{{ detail.ipCode }}</el-button>
+            <span v-else>未关联</span>
+          </el-descriptions-item>
           <el-descriptions-item label="商品 ID">{{ detail.id }}</el-descriptions-item>
           <el-descriptions-item label="城市">{{ detail.cityName }} · {{ detail.cityCode }}</el-descriptions-item>
           <el-descriptions-item label="金额">{{ money(detail.price) }}</el-descriptions-item>
-          <el-descriptions-item label="排序">{{ detail.sortOrder }}</el-descriptions-item>
+          <el-descriptions-item label="划线原价">{{ detail.originalPrice!=null?money(detail.originalPrice):'未配置' }}</el-descriptions-item>
+          <el-descriptions-item label="卖点角标">{{ detail.badge||'未配置' }}</el-descriptions-item>
           <el-descriptions-item label="销量">{{ count(detail.sales) }}</el-descriptions-item>
           <el-descriptions-item label="库存">{{ count(detail.stock) }}</el-descriptions-item>
+          <el-descriptions-item label="排序">{{ detail.sortOrder }}</el-descriptions-item>
+          <el-descriptions-item label="规格尺寸">{{ detail.spec||'未配置' }}</el-descriptions-item>
           <el-descriptions-item label="商品描述" :span="2"><span class="description">{{ detail.description||'未配置' }}</span></el-descriptions-item>
           <el-descriptions-item label="淘宝跳转链接" :span="2">
             <a v-if="httpsLink(detail.purchaseUrl)" :href="detail.purchaseUrl" target="_blank" rel="noopener noreferrer">{{ detail.purchaseUrl }}</a>
@@ -110,6 +133,18 @@
               target="_blank" rel="noopener noreferrer">{{ detail.detailImageUrl }}</a>
           </figure>
         </div>
+        <div v-if="detail.galleryImages&&detail.galleryImages.length" class="detail-gallery">
+          <h3>轮播图（{{ detail.galleryImages.length }} 张）</h3>
+          <div class="detail-images">
+            <figure v-for="(url,idx) in detail.galleryImages" :key="idx">
+              <figcaption>轮播图 {{ idx+1 }}</figcaption>
+              <el-image :src="imageSrc(url)" :alt="detail.title+'轮播图'+(idx+1)" fit="contain">
+                <template #error><span class="image-missing">轮播图不可用</span></template>
+              </el-image>
+              <a v-if="imageSrc(url)" class="image-url" :href="imageSrc(url)" target="_blank" rel="noopener noreferrer">{{ url }}</a>
+            </figure>
+          </div>
+        </div>
       </template>
       <template #footer>
         <el-button @click="detailOpen=false">关闭</el-button>
@@ -122,11 +157,18 @@
       <el-skeleton v-if="editorLoading" :rows="6" animated/>
       <el-form v-else-if="editorReady" label-position="top" @submit.prevent="saveProduct">
         <div class="form-grid">
-          <el-form-item label="商品 ID" required>
-            <el-input v-model="form.id" :readonly="!!editingId" placeholder="小写字母、数字、横线或下划线" maxlength="64"/>
-          </el-form-item>
           <el-form-item label="商品名称" required>
             <el-input v-model="form.title" maxlength="80"/>
+          </el-form-item>
+          <el-form-item label="IP CODE（关联品牌 IP）">
+            <el-select v-model="form.ipCode" clearable filterable allow-create default-first-option
+              placeholder="选择品牌 IP 或输入（如 HANGZHOU-GUIHUA）" class="field" @change="onIpCodeChange">
+              <el-option v-for="ip in ipCodes" :key="ip.code" :label="ip.name+' · '+ip.code" :value="ip.code"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="商品 ID">
+            <el-input v-model="form.id" :readonly="!!editingId"
+              :placeholder="editingId?'':'留空则由系统自动生成（如 prd_...）'" maxlength="64"/>
           </el-form-item>
           <el-form-item label="城市" required>
             <el-select v-model="form.cityCode" placeholder="选择所属城市" class="field">
@@ -135,6 +177,16 @@
           </el-form-item>
           <el-form-item label="金额（元）" required>
             <el-input-number v-model="form.price" :min="0.01" :max="999999.99" :precision="2" :step="1" controls-position="right" class="field"/>
+          </el-form-item>
+          <el-form-item label="划线原价（元）">
+            <el-input-number v-model="form.originalPrice" :min="0.01" :max="999999.99" :precision="2" :step="1" controls-position="right"
+              placeholder="未配置" class="field"/>
+          </el-form-item>
+          <el-form-item label="卖点角标 / 标签">
+            <el-input v-model="form.badge" clearable maxlength="20" placeholder="如：新品、限量、热卖"/>
+          </el-form-item>
+          <el-form-item label="规格尺寸">
+            <el-input v-model="form.spec" clearable maxlength="120" placeholder="如：高约 15cm · 亲肤短毛绒"/>
           </el-form-item>
           <el-form-item label="销量">
             <el-input-number v-model="form.sales" :min="0" :max="countLimit" :precision="0" controls-position="right"
@@ -167,6 +219,19 @@
           <ProductImageField v-model="form.detailImageUrl" label="详情图" :preview-url="imageSrc(form.detailImageUrl.trim())" :disabled="saving"
             @uploading="uploading.detail=$event"/>
         </el-form-item>
+        <el-form-item label="多张轮播图（选填，最多 10 张）">
+          <div class="gallery-editor">
+            <div v-for="(_,idx) in form.galleryImages" :key="idx" class="gallery-row">
+              <ProductImageField v-model="form.galleryImages[idx]" :label="'轮播图'+(idx+1)"
+                :preview-url="imageSrc((form.galleryImages[idx]||'').trim())" :disabled="saving"
+                @uploading="setGalleryUploading(idx,$event)"/>
+              <el-button :disabled="editorBusy||idx===0" @click="moveGallery(idx,-1)">上移</el-button>
+              <el-button :disabled="editorBusy||idx===form.galleryImages.length-1" @click="moveGallery(idx,1)">下移</el-button>
+              <el-button type="danger" plain :disabled="editorBusy" @click="removeGallery(idx)">移除</el-button>
+            </div>
+            <el-button v-if="form.galleryImages.length<galleryLimit" plain :disabled="saving" @click="addGallery">+ 添加轮播图</el-button>
+          </div>
+        </el-form-item>
       </el-form>
       <el-alert v-if="editorError" :title="editorError" type="error" show-icon :closable="false">
         <el-button v-if="editingId&&(!editorReady||stale)" link type="primary" @click="reloadEditor">读取最新商品</el-button>
@@ -182,17 +247,23 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
+import { computed, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/operations'
 import useUserStore from '@/store/modules/user'
 import ProductImageField from './components/ProductImageField.vue'
 
+const route = useRoute(), router = useRouter()
+function goToBrandIp(ipCode){
+  router.push({ path: '/brand-ips/list', query: { query: ipCode } })
+}
+
 const endpoint = '/shop/products'
 const pageSize = 20
 const countLimit = 2147483647
 const descriptionLimit = 500
+const galleryLimit = 10
 const imageHosts = new Set(['assets.xinchengip.com','bird.xinchengip.com','api.xinchengip.com'])
 const staticImage = /^\/assets\/[A-Za-z0-9][A-Za-z0-9_./-]*\.(png|jpe?g|webp|avif)$/
 const uploadedImage = /^\/(?:test\/)?bird\/v1\/oss\/uploads\/[a-f0-9]{32}\.(png|jpe?g|webp|avif)$/
@@ -221,7 +292,7 @@ function imageSrc(value){
 const emptyFilters = () => ({q:'',city:'',status:''})
 const filters = reactive(emptyFilters())
 let applied = emptyFilters()
-const page = ref(1), total = ref(0), items = ref([]), cities = ref([])
+const page = ref(1), total = ref(0), items = ref([]), cities = ref([]), ipCodes = ref([])
 const loading = ref(false), listError = ref(''), deleting = ref(false)
 let listRequest = 0
 
@@ -236,6 +307,7 @@ async function loadList(){
     if(request!==listRequest) return
     total.value = result.total
     cities.value = result.cities
+    if(Array.isArray(result.ipCodes)) ipCodes.value = result.ipCodes
     const lastPage = Math.max(1,Math.ceil(total.value/pageSize))
     if(page.value>lastPage){
       page.value = lastPage
@@ -290,23 +362,41 @@ function editFromDetail(){
 }
 
 const blank = () => ({
-  id:'',title:'',cityCode:'',description:'',price:null,sales:null,stock:null,
+  id:'',title:'',cityCode:'',description:'',price:null,originalPrice:null,badge:'',spec:'',
+  galleryImages:[],ipCode:'',sales:null,stock:null,
   coverImageUrl:'',detailImageUrl:'',purchaseUrl:'',sortOrder:0,enabled:false
 })
 const form = ref(blank()), editingId = ref(''), original = ref(''), editingVersion = ref(null)
 const editorOpen = ref(false), editorLoading = ref(false), editorReady = ref(false), editorError = ref('')
-const saving = ref(false), stale = ref(false), uploading = reactive({cover:false,detail:false})
-const editorBusy = computed(() => saving.value||uploading.cover||uploading.detail)
+const saving = ref(false), stale = ref(false), uploading = reactive({cover:false,detail:false,gallery:{}})
+const editorBusy = computed(() => saving.value||uploading.cover||uploading.detail||Object.values(uploading.gallery).some(Boolean))
 const dirty = computed(() => editorReady.value&&JSON.stringify(form.value)!==original.value)
 let editorRequest = 0
+
+function setGalleryUploading(index,state){ uploading.gallery[index] = state }
+function addGallery(){ if(form.value.galleryImages.length<galleryLimit) form.value.galleryImages.push('') }
+function removeGallery(index){
+  if(editorBusy.value) return
+  form.value.galleryImages.splice(index,1)
+}
+function moveGallery(index,delta){
+  const next = index + delta
+  if(editorBusy.value||next<0||next>=form.value.galleryImages.length) return
+  const list = form.value.galleryImages
+  const [image] = list.splice(index,1)
+  list.splice(next,0,image)
+}
 
 function applyForm(product = blank()){
   const values = blank()
   for(const key of Object.keys(values)) values[key] = product[key] ?? values[key]
   values.cityCode = values.cityCode.toUpperCase()
+  values.ipCode = (values.ipCode || '').toUpperCase()
+  values.galleryImages = Array.isArray(product.galleryImages) ? [...product.galleryImages] : []
   form.value = values
   editingVersion.value = product.version
   original.value = JSON.stringify(values)
+  uploading.gallery = {}
   editorReady.value = true
 }
 function openEditor(id = ''){
@@ -353,25 +443,43 @@ async function reloadEditor(){
   if(!editorBusy.value&&await confirmDiscard()) await loadEditor()
 }
 
+function onIpCodeChange(value){
+  const code = String(value || '').trim().toUpperCase()
+  if(!code) return
+  form.value.ipCode = code
+  const matched = ipCodes.value.find(ip => ip.code === code)
+  const inferredCity = matched?.cityCode || code.split('-')[0]
+  if(inferredCity && cities.value.some(c => c.code === inferredCity)){
+    form.value.cityCode = inferredCity
+  }
+}
+
 function validate(product){
-  if(!/^[a-z0-9_-]{1,64}$/.test(product.id)) return '请填写有效的商品 ID。'
+  if(product.id&&!/^[a-z0-9_-]{1,64}$/.test(product.id)) return '商品 ID 须为 1–64 位小写字母、数字、下划线或横线（新增时可留空自动生成）。'
   if(!product.title) return '请填写商品名称。'
   if(!product.cityCode) return '请选择所属城市。'
   if(!Number.isFinite(product.price)||product.price<=0) return '请填写大于 0 的金额。'
+  if(product.originalPrice!=null&&(!Number.isFinite(product.originalPrice)||product.originalPrice<=0)) return '划线原价须大于 0。'
+  if(product.ipCode&&!/^[A-Za-z0-9_-]{1,64}$/.test(product.ipCode)) return 'IP CODE 须为 1–64 位字母、数字、下划线或横线（如 HANGZHOU-GUIHUA）。'
   if(!Number.isInteger(product.sortOrder)||product.sortOrder<0) return '排序须为非负整数。'
   if(!imageSrc(product.coverImageUrl)||!imageSrc(product.detailImageUrl)) return '请上传封面图和详情图，或填写项目素材地址。'
+  if(product.galleryImages.length>galleryLimit) return '轮播图最多配置 '+galleryLimit+' 张。'
+  if(product.galleryImages.some(url=>!imageSrc(url))) return '轮播图请上传图片或填写有效的项目素材地址。'
   if(product.purchaseUrl&&!httpsLink(product.purchaseUrl)) return '淘宝跳转链接须使用 HTTPS。'
   return ''
 }
 async function saveProduct(){
   if(!editable.value||!editorReady.value||editorBusy.value||stale.value||(editingId.value&&!dirty.value)) return
-  const product = {...form.value}
-  for(const key of ['id','title','description','coverImageUrl','detailImageUrl','purchaseUrl']) product[key] = product[key].trim()
+  const product = {...form.value,galleryImages:form.value.galleryImages.map(url=>(url||'').trim()).filter(Boolean)}
+  for(const key of ['id','title','description','badge','spec','ipCode','coverImageUrl','detailImageUrl','purchaseUrl']) product[key] = (product[key]||'').trim()
+  product.ipCode = product.ipCode ? product.ipCode.toUpperCase() : null
   editorError.value = validate(product)
   if(editorError.value) return
   saving.value = true
   if(editingId.value) product.expectedVersion = editingVersion.value
+  else if(!product.id) delete product.id
   product.purchaseUrl ||= null
+  if(product.originalPrice==='') product.originalPrice = null
   try{
     await api(editingId.value?itemPath(editingId.value):endpoint,{method:editingId.value?'PUT':'POST',body:product})
     editorOpen.value = false
@@ -403,7 +511,11 @@ async function remove(product){
   }
 }
 
-onMounted(loadList)
+watch(() => route.query.q,value => {
+  if(route.name!=='ShopProducts') return
+  Object.assign(filters,emptyFilters(),{q:typeof value==='string'?value.trim():''})
+  search()
+},{immediate:true})
 onBeforeRouteLeave(() => !editorOpen.value||(!editorBusy.value&&confirmDiscard()))
 </script>
 
@@ -432,5 +544,14 @@ onBeforeRouteLeave(() => !editorOpen.value||(!editorBusy.value&&confirmDiscard()
 .form-hint,.field-note{font-size:13px;line-height:1.5;color:var(--el-text-color-regular)}
 .form-hint{width:100%;margin-top:4px}
 .field-note{margin:0 0 16px}
-@media(max-width:620px){.product-page{padding:14px}.form-grid{grid-template-columns:1fr}.detail-images{grid-template-columns:1fr}}
+.title-cell{margin-right:6px}
+.badge-tag{vertical-align:middle}
+.muted{color:var(--el-text-color-secondary);font-size:12px}
+.original-price{color:var(--el-text-color-secondary);font-size:12px;text-decoration:line-through}
+.detail-gallery{margin-top:18px}
+.detail-gallery h3{margin:0 0 10px;font-size:15px}
+.gallery-editor{width:100%;display:flex;flex-direction:column;gap:8px}
+.gallery-row{display:flex;align-items:center;gap:6px}
+.gallery-row .el-button{margin:0}
+@media(max-width:620px){.product-page{padding:14px}.form-grid{grid-template-columns:1fr}.detail-images{grid-template-columns:1fr}.gallery-row{flex-wrap:wrap}}
 </style>

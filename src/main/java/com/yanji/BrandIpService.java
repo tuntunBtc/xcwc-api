@@ -77,7 +77,7 @@ public class BrandIpService {
         for(var r:d.path("characters")){
             String id=r.path("id").asText(),c=r.path("brand").path("cityName").asText();if(!c.isBlank())cities.add(c);
             var published=BrandIpContent.character(live,id);String currentStatus=published==null?"new":published.path("adoptionEnabled").asBoolean()?"listed":"delisted";
-            if((needle.isEmpty()||(r.path("name").asText()+" "+id).toLowerCase(Locale.ROOT).contains(needle))&&(city==null||city.isEmpty()||city.equals(c))&&(status==null||status.isEmpty()||status.equals(currentStatus)))matching.add(id);
+            if((needle.isEmpty()||(r.path("name").asText()+" "+r.path("code").asText()+" "+id).toLowerCase(Locale.ROOT).contains(needle))&&(city==null||city.isEmpty()||city.equals(c))&&(status==null||status.isEmpty()||status.equals(currentStatus)))matching.add(id);
         }
         size=Math.max(1,Math.min(100,size));int from=(int)Math.min(matching.size(),(long)Math.max(0,page-1)*size);
         for(String id:matching.subList(from,Math.min(matching.size(),from+size)))items.add(describe(d,live,id));

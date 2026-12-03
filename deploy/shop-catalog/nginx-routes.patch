@@ -1,0 +1,68 @@
+--- nginx.conf
++++ nginx.conf
+@@ -145,0 +146,12 @@
++            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products(?:/[a-z0-9_-]{1,64})?)(?:[?]|$)") {
++                set $namespace_methods "${namespace_methods}:GET:";
++            }
++            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products)(?:[?]|$)") {
++                set $namespace_methods "${namespace_methods}:POST:";
++            }
++            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64})(?:[?]|$)") {
++                set $namespace_methods "${namespace_methods}:PUT:";
++            }
++            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64})(?:[?]|$)") {
++                set $namespace_methods "${namespace_methods}:DELETE:";
++            }
+@@ -162,0 +175,7 @@
++        location ~ "^/assets/shop/products/[a-z0-9_-]+/(?:cover-480|detail-optimized)\.[0-9a-f]{12}\.webp$" {
++            if ($request_method !~ "^(GET|HEAD)$") { return 405; }
++            root /usr/share/nginx/html;
++            try_files $uri =404;
++            add_header Cache-Control "public, max-age=31536000, immutable";
++            add_header X-Content-Type-Options nosniff always;
++        }
+@@ -278 +297 @@
+-            if ($request_uri !~ "^/test/admin/v1/(?:getInfo|getRouters|captchaImage|bird/brand-ips|bird/brand-ips/[0-9a-f]{32}|bird/brand-ips/[0-9a-f]{32}/nest-interactions|assets/[0-9a-f]{32}(?:/thumbnail)?|logout|bird/brand-ips/[0-9a-f]{32}/nest-interactions/publish|bird/brand-ips/[0-9a-f]{32}/nest-interactions)(?:[?].*)?$") { return 404; }
++            if ($request_uri !~ "^/test/admin/v1/(?:bird/shop/products(?:/[a-z0-9_-]{1,64})?|getInfo|getRouters|captchaImage|bird/brand-ips|bird/brand-ips/[0-9a-f]{32}|bird/brand-ips/[0-9a-f]{32}/nest-interactions|assets/[0-9a-f]{32}(?:/thumbnail)?|logout|bird/brand-ips/[0-9a-f]{32}/nest-interactions/publish|bird/brand-ips/[0-9a-f]{32}/nest-interactions)(?:[?].*)?$") { return 404; }
+@@ -283,0 +303,4 @@
++            if ($nest_verb_path ~ "^GET:/test/admin/v1/(?:bird/shop/products(?:/[a-z0-9_-]{1,64})?)(?:[?].*)?$") { set $nest_allowed 1; }
++            if ($nest_verb_path ~ "^POST:/test/admin/v1/(?:bird/shop/products)(?:[?].*)?$") { set $nest_allowed 1; }
++            if ($nest_verb_path ~ "^PUT:/test/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64})(?:[?].*)?$") { set $nest_allowed 1; }
++            if ($nest_verb_path ~ "^DELETE:/test/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64})(?:[?].*)?$") { set $nest_allowed 1; }
+@@ -335,0 +359,12 @@
++            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products(?:/[a-z0-9_-]{1,64})?)(?:[?]|$)") {
++                set $namespace_methods "${namespace_methods}:GET:";
++            }
++            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products)(?:[?]|$)") {
++                set $namespace_methods "${namespace_methods}:POST:";
++            }
++            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64})(?:[?]|$)") {
++                set $namespace_methods "${namespace_methods}:PUT:";
++            }
++            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64})(?:[?]|$)") {
++                set $namespace_methods "${namespace_methods}:DELETE:";
++            }
+@@ -352,0 +388,7 @@
++        location ~ "^/assets/shop/products/[a-z0-9_-]+/(?:cover-480|detail-optimized)\.[0-9a-f]{12}\.webp$" {
++            if ($request_method !~ "^(GET|HEAD)$") { return 405; }
++            root /usr/share/nginx/html;
++            try_files $uri =404;
++            add_header Cache-Control "public, max-age=31536000, immutable";
++            add_header X-Content-Type-Options nosniff always;
++        }
+@@ -421,0 +464,7 @@
++        location ~ "^/assets/shop/products/[a-z0-9_-]+/(?:cover-480|detail-optimized)\.[0-9a-f]{12}\.webp$" {
++            if ($request_method !~ "^(GET|HEAD)$") { return 405; }
++            root /usr/share/nginx/html;
++            try_files $uri =404;
++            add_header Cache-Control "public, max-age=31536000, immutable";
++            add_header X-Content-Type-Options nosniff always;
++        }
+@@ -1595,0 +1645,3 @@
++            }
++            if ($request_uri ~ "^/bird/v1/(?:shop/products(?:/[a-z0-9_-]{1,64})?)(?:[?]|$)") {
++                set $namespace_methods "${namespace_methods}:GET:";
+@@ -1671,0 +1724,3 @@
++            }
++            if ($request_uri ~ "^/test/bird/v1/(?:shop/products(?:/[a-z0-9_-]{1,64})?)(?:[?]|$)") {
++                set $namespace_methods "${namespace_methods}:GET:";

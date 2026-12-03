@@ -1,8 +1,9 @@
 package com.yanji;
 
-import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -31,11 +32,13 @@ import org.springframework.stereotype.Service;
 public class ShopCatalogService {
     private static final Pattern ID = Pattern.compile("[a-z0-9_-]{1,64}");
     private static final Pattern CITY = Pattern.compile("[A-Za-z0-9_-]{1,32}");
+    private static final Pattern IP_CODE = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final Pattern IMAGE = Pattern.compile("/assets/[A-Za-z0-9][A-Za-z0-9_./-]*\\.(png|jpe?g|webp|avif)");
     private static final Set<String> PURCHASE_HOSTS = Set.of("e.tb.cn", "item.taobao.com", "detail.tmall.com");
     private static final Set<String> IMAGE_HOSTS = Set.of("assets.xinchengip.com", "bird.xinchengip.com", "api.xinchengip.com");
     private static final Pattern OSS_IMAGE = Pattern.compile("/(?:test/)?bird/v1/oss/uploads/[a-f0-9]{32}\\.(png|jpe?g|webp|avif)");
     private static final int MAX_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_GALLERY_IMAGES = 10;
     private final Map<String, ShopProductOverrides.Entry> baseline;
     private final List<Banner> banners;
     private final ObjectMapper mapper;
@@ -44,7 +47,16 @@ public class ShopCatalogService {
     public record Product(String id, String title, String cityCode, String cityName, String remark,
                           BigDecimal price, String coverImageUrl, String detailImageUrl,
                           String purchaseUrl, int sortOrder, ImageRect cartHotspot, ImageRect coverCrop, ImageRect detailCrop,
-                          ImageRect closeHotspot, String description, Integer sales, Integer stock) {
+                          ImageRect closeHotspot, String description, Integer sales, Integer stock,
+                          BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode) {
+        public Product {
+            cityCode = cityCode == null ? "" : cityCode.toLowerCase(Locale.ROOT);
+            badge = badge == null ? "" : badge;
+            spec = spec == null ? "" : spec;
+            galleryImages = galleryImages == null ? List.of() : List.copyOf(galleryImages);
+            ipCode = (ipCode == null || ipCode.isBlank()) ? null : ipCode.strip().toUpperCase(Locale.ROOT);
+        }
+
         @JsonProperty(value = "cityKey", access = JsonProperty.Access.READ_ONLY)
         public String cityKey() { return cityCode.toUpperCase(Locale.ROOT); }
     }
@@ -60,29 +72,45 @@ public class ShopCatalogService {
     record ProductConfig(String id, String title, String cityCode, String cityName, String remark,
                          BigDecimal price, String coverImageUrl, String detailImageUrl,
                          String purchaseUrl, Integer sortOrder, Boolean enabled, ImageRect cartHotspot, ImageRect coverCrop, ImageRect detailCrop,
-                         ImageRect closeHotspot, String description, Integer sales, Integer stock) {}
+                         ImageRect closeHotspot, String description, Integer sales, Integer stock,
+                         BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode) {}
     record BannerConfig(String id, String imageUrl, String alt, Integer sortOrder, Boolean enabled) {}
+    private record Snapshot(Map<String, ShopProductOverrides.Entry> products, List<Banner> banners) {}
 
     @org.springframework.beans.factory.annotation.Autowired
     public ShopCatalogService(ObjectMapper mapper, @Value("${app.shop.catalog-file:}") String filename,
                               ObjectProvider<ShopProductOverrides> overrides) {
-        this(mapper, readCatalog(filename), overrides.getIfAvailable());
+        this(mapper, readCatalog(""), filename == null || filename.isBlank() ? null : readCatalog(filename),
+            overrides.getIfAvailable());
     }
 
-    ShopCatalogService(ObjectMapper mapper, String filename) { this(mapper, readCatalog(filename)); }
+    ShopCatalogService(ObjectMapper mapper, String filename) {
+        this(mapper, readCatalog(""), filename == null || filename.isBlank() ? null : readCatalog(filename), null);
+    }
 
     ShopCatalogService(ObjectMapper mapper, byte[] bytes) {
-        this(mapper, bytes, null);
+        this(mapper, bytes, null, null);
     }
 
-    private ShopCatalogService(ObjectMapper mapper, byte[] bytes, ShopProductOverrides overrides) {
+    private ShopCatalogService(ObjectMapper mapper, byte[] bundledFile, byte[] externalFile, ShopProductOverrides overrides) {
         this.mapper = mapper;
         this.overrides = overrides;
+        Snapshot bundled = parseCatalog(bundledFile, Map.of());
+        Snapshot effective = externalFile == null ? bundled : parseCatalog(externalFile, bundled.products());
+        baseline = effective.products();
+        banners = effective.banners();
+    }
+
+    private Snapshot parseCatalog(byte[] bytes, Map<String, ShopProductOverrides.Entry> bundled) {
         try {
             require(bytes.length <= MAX_BYTES, "商城配置超过 2 MB");
             var strict = mapper.copy().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
                 .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+            // Bind numbers directly to the DTO so prices keep the JSON decimal precision.
             Catalog config = strict.readValue(bytes, Catalog.class);
+            JsonNode raw = strict.readTree(bytes);
             require(config != null && config.schemaVersion() == 1, "商城配置 schemaVersion 必须为 1");
             require(config.products() != null && config.products().size() <= 5000, "商城配置 products 必须为数组且不超过 5000 项");
             require(config.banners() != null && config.banners().size() <= 20, "商城配置 banners 必须为数组且不超过 20 项");
@@ -99,7 +127,12 @@ public class ShopCatalogService {
                 text(p.remark(), 80, true, "商品备注");
                 if (p.description() != null) description(p.description());
                 require((p.sales() == null || p.sales() >= 0) && (p.stock() == null || p.stock() >= 0), "销量和库存须为非负整数");
-                price(p.price()); productImage(p.coverImageUrl()); productImage(p.detailImageUrl()); purchase(p.purchaseUrl());
+                price(p.price()); optionalPrice(p.originalPrice());
+                text(p.badge(), 20, true, "卖点角标");
+                text(p.spec(), 120, true, "规格尺寸");
+                galleryImages(p.galleryImages());
+                ipCode(p.ipCode());
+                productImage(p.coverImageUrl()); productImage(p.detailImageUrl()); purchase(p.purchaseUrl());
             }
             for (BannerConfig b : config.banners()) {
                 require(b != null, "轮播图不可为空");
@@ -107,18 +140,32 @@ public class ShopCatalogService {
                 image(b.imageUrl()); text(b.alt(), 120, false, "轮播图替代文字"); order(b.sortOrder());
             }
             var initial = new LinkedHashMap<String, ShopProductOverrides.Entry>();
-            for (ProductConfig p : config.products()) {
+            // External operators may deliberately leave products out of the storefront.
+            bundled.forEach((id, entry) -> initial.put(id,
+                new ShopProductOverrides.Entry(entry.product(), false, false, 0)));
+            for (int index = 0; index < config.products().size(); index++) {
+                ProductConfig p = config.products().get(index);
                 String remark = p.remark() == null ? "" : p.remark();
-                var item = new Product(p.id(), p.title(), p.cityCode().toLowerCase(Locale.ROOT), p.cityName(), remark,
+                var bundledEntry = bundled.get(p.id());
+                Product seed = bundledEntry == null ? null : bundledEntry.product();
+                JsonNode configured = raw.path("products").get(index);
+                var item = new Product(p.id(), p.title(), p.cityCode(), p.cityName(), remark,
                     price(p.price()), p.coverImageUrl(), p.detailImageUrl(), p.purchaseUrl(), order(p.sortOrder()), hotspot(p.cartHotspot()),
                     crop(p.coverCrop()), crop(p.detailCrop()), closeHotspot(p.closeHotspot()),
-                    p.description() == null ? remark : p.description(), p.sales(), p.stock());
+                    p.description() == null ? remark : p.description(),
+                    seed != null && !configured.has("sales") ? seed.sales() : p.sales(),
+                    seed != null && !configured.has("stock") ? seed.stock() : p.stock(),
+                    seed != null && !configured.has("originalPrice") ? seed.originalPrice() : optionalPrice(p.originalPrice()),
+                    seed != null && !configured.has("badge") ? seed.badge() : p.badge(),
+                    seed != null && !configured.has("spec") ? seed.spec() : p.spec(),
+                    seed != null && !configured.has("galleryImages") ? seed.galleryImages() : galleryImages(p.galleryImages()),
+                    seed != null && !configured.has("ipCode") ? seed.ipCode() : ipCode(p.ipCode()));
                 initial.put(item.id(), new ShopProductOverrides.Entry(item, !Boolean.FALSE.equals(p.enabled()), false, 0));
             }
-            baseline = Map.copyOf(initial);
-            banners = config.banners().stream().filter(b -> !Boolean.FALSE.equals(b.enabled()))
+            var visibleBanners = config.banners().stream().filter(b -> !Boolean.FALSE.equals(b.enabled()))
                 .sorted(Comparator.comparingInt((BannerConfig b) -> order(b.sortOrder())).thenComparing(BannerConfig::id))
                 .map(b -> new Banner(b.id(), b.imageUrl(), b.alt())).toList();
+            return new Snapshot(Map.copyOf(initial), visibleBanners);
         } catch (IOException | IllegalArgumentException error) {
             throw new IllegalStateException("商城配置无效：" + error.getMessage(), error);
         }
@@ -228,6 +275,33 @@ public class ShopCatalogService {
         require(price != null && price.signum() > 0 && price.scale() <= 2
             && price.compareTo(new BigDecimal("999999.99")) <= 0, "商品价格须为元，范围 0.01–999999.99，最多两位小数");
         return price.setScale(2);
+    }
+
+    static BigDecimal optionalPrice(BigDecimal price) {
+        if (price == null) return null;
+        require(price.signum() > 0 && price.scale() <= 2
+            && price.compareTo(new BigDecimal("999999.99")) <= 0, "划线原价须为元，范围 0.01–999999.99，最多两位小数");
+        return price.setScale(2);
+    }
+
+    static List<String> galleryImages(List<String> images) {
+        if (images == null || images.isEmpty()) return List.of();
+        require(images.size() <= MAX_GALLERY_IMAGES, "轮播图最多配置 " + MAX_GALLERY_IMAGES + " 张");
+        var cleaned = new java.util.ArrayList<String>(images.size());
+        for (String image : images) {
+            require(image != null && !image.isBlank(), "轮播图地址不能为空");
+            String trimmed = image.strip();
+            productImage(trimmed);
+            cleaned.add(trimmed);
+        }
+        return List.copyOf(cleaned);
+    }
+
+    static String ipCode(String value) {
+        if (value == null || value.isBlank()) return null;
+        String normalized = value.strip().toUpperCase(Locale.ROOT);
+        require(IP_CODE.matcher(normalized).matches(), "IP CODE 须为 1–64 位字母、数字、下划线或横线（如 HANGZHOU-GUIHUA）");
+        return normalized;
     }
 
     static ImageRect hotspot(ImageRect value) { return rectangle(value, DEFAULT_HOTSPOT); }

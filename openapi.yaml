@@ -2144,7 +2144,7 @@ paths:
       summary: 管理商品列表，包含已停用商品
       tags: [商城管理]
       security: [{adminBearer: []}]
-      description: 需要 content:read 权限。
+      description: 需要 content:read 权限。外置目录未配置的内置商品以停用状态显示，由运营决定是否启用。
       parameters:
       - {name: q, in: query, schema: {type: string, maxLength: 80}, description: 商品 ID 或标题关键字}
       - {name: city, in: query, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,32}$'}, description: 城市编码}
@@ -2171,6 +2171,15 @@ paths:
                       properties:
                         code: {type: string, example: HANGZHOU}
                         name: {type: string, example: 杭州}
+                  ipCodes:
+                    type: array
+                    description: 可选的品牌 IP CODE 列表（统一为 城市拼音-IP拼音，如 HANGZHOU-GUIHUA）
+                    items:
+                      type: object
+                      properties:
+                        code: {type: string, example: HANGZHOU-GUIHUA}
+                        name: {type: string, example: 桂花小鸟}
+                        cityCode: {type: string, example: HANGZHOU}
         '400': {description: 商品筛选条件不正确}
         '401': {description: 未登录}
         '403': {description: 当前账号缺少商品读权限}
@@ -2179,15 +2188,13 @@ paths:
       summary: 新增商品
       tags: [商城管理]
       security: [{adminBearer: []}]
-      description: 需要 content:edit 权限。商品 ID 唯一且保存后不可更改，启用时会出现在公开商城。
+      description: 需要 content:edit 权限。商品 ID 可留空由系统自动生成（prd_ 前缀），创建后不可更改；启用时会出现在公开商城。
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              allOf:
-              - $ref: '#/components/schemas/ManagedShopProductWrite'
-              - {type: object, required: [id]}
+              $ref: '#/components/schemas/ManagedShopProductWrite'
       responses:
         '201':
           description: 商品已创建
@@ -2221,7 +2228,7 @@ paths:
       summary: 按读取版本修改商品
       tags: [商城管理]
       security: [{adminBearer: []}]
-      description: 需要 content:edit 权限。更新保留原商品布局与裁切数据。
+      description: 需要 content:edit 权限。未更换的图片保留既有裁切与热点；更换后恢复对应的默认参数。
       requestBody:
         required: true
         content:
@@ -5086,6 +5093,15 @@ components:
         cityName: {type: string, description: 可省略，由 cityCode 选择城市名称}
         description: {type: string, maxLength: 500}
         price: {type: number, minimum: 0.01, maximum: 999999.99, multipleOf: 0.01}
+        originalPrice: {type: number, nullable: true, minimum: 0.01, maximum: 999999.99, multipleOf: 0.01, description: 划线原价（人民币元），未配置时为 null。}
+        badge: {type: string, maxLength: 20, description: 卖点角标/标签，如新品、限量、热卖。}
+        spec: {type: string, maxLength: 120, description: 商品规格尺寸说明。}
+        galleryImages:
+          type: array
+          maxItems: 10
+          description: 商品多张轮播图地址列表，最多 10 张。
+          items: {type: string, maxLength: 1024}
+        ipCode: {type: string, nullable: true, pattern: '^[A-Za-z0-9_-]{1,64}$', example: HANGZHOU-GUIHUA, description: 关联品牌 IP CODE（统一建议 城市拼音-IP拼音，保存后自动转为大写）。}
         coverImageUrl:
           type: string
           maxLength: 1024
@@ -5108,7 +5124,7 @@ components:
       allOf:
       - $ref: '#/components/schemas/ManagedShopProductWrite'
       - type: object
-        required: [id, cityName, description, purchaseUrl, sales, stock, sortOrder, enabled, version]
+        required: [id, cityName, description, originalPrice, badge, spec, galleryImages, ipCode, purchaseUrl, sales, stock, sortOrder, enabled, version]
         properties:
           version: {type: integer, format: int64, minimum: 0, description: 用于修改或删除的版本，初始目录商品为 0。}
     ShopProduct:
@@ -5122,6 +5138,11 @@ components:
       - cityName
       - remark
       - price
+      - originalPrice
+      - badge
+      - spec
+      - galleryImages
+      - ipCode
       - coverImageUrl
       - detailImageUrl
       - purchaseUrl
@@ -5145,11 +5166,12 @@ components:
         cityCode:
           type: string
           pattern: ^[a-z0-9_-]{1,32}$
-          description: 保留 H5 使用的历史小写城市编码。
+          description: 保留既有公开商城使用的小写城市编码。
         cityKey:
           type: string
           pattern: ^[A-Z0-9_-]{1,32}$
           example: HANGZHOU
+          description: 大写英文城市编码（如 HANGZHOU、SUZHOU、SHAOXING、TAIZHOU、LUOYANG）。
         cityName:
           type: string
           minLength: 1
@@ -5161,6 +5183,34 @@ components:
         description:
           type: string
           maxLength: 500
+        originalPrice:
+          type: number
+          nullable: true
+          minimum: 0.01
+          maximum: 999999.99
+          multipleOf: 0.01
+          description: 划线原价（人民币元），未配置时为 null。
+        badge:
+          type: string
+          maxLength: 20
+          description: 卖点角标/标签，未配置时为空串。
+        spec:
+          type: string
+          maxLength: 120
+          description: 规格尺寸说明，未配置时为空串。
+        galleryImages:
+          type: array
+          maxItems: 10
+          description: 商品多张轮播图地址列表，最多 10 张。
+          items:
+            type: string
+            maxLength: 1024
+        ipCode:
+          type: string
+          nullable: true
+          pattern: ^[A-Z0-9_-]{1,64}$
+          example: HANGZHOU-GUIHUA
+          description: 关联的品牌 IP CODE（如 HANGZHOU-GUIHUA），未关联时为 null。
         sales:
           type: integer
           nullable: true

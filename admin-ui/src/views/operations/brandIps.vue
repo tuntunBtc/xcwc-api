@@ -3,7 +3,7 @@
   <div class="page-heading"><div><h2>品牌 IP 管理</h2><p>按 IP 维护资料、表情和小窝配置，管理上架状态。</p></div><el-button v-if="canBrand('edit')" type="primary" @click="edit()">新增 IP</el-button></div>
   <el-alert v-if="pending" title="有一次操作结果尚未确认，请重试原操作。" type="warning" :closable="false"><el-button @click="retry" :loading="busy">重试原操作</el-button></el-alert>
   <el-form inline class="filters" @submit.prevent="search">
-    <el-form-item label="名称 / ID"><el-input v-model="filters.query" placeholder="输入 IP 名称或 ID" clearable @keyup.enter="search"/></el-form-item>
+    <el-form-item label="名称 / IP CODE / ID"><el-input v-model="filters.query" placeholder="输入 IP 名称、IP CODE 或 ID" clearable @keyup.enter="search"/></el-form-item>
     <el-form-item label="城市"><el-select v-model="filters.city" clearable filterable placeholder="全部城市" style="width:150px"><el-option v-for="city in cities" :key="city" :label="city" :value="city"/></el-select></el-form-item>
     <el-form-item label="状态"><el-select v-model="filters.status" clearable placeholder="全部状态" style="width:140px"><el-option label="未上架" value="new"/><el-option label="已上架" value="listed"/><el-option label="已下架" value="delisted"/></el-select></el-form-item>
     <el-form-item><el-button type="primary" @click="search">搜索</el-button><el-button @click="reset">重置</el-button></el-form-item>
@@ -12,6 +12,14 @@
   <el-table v-loading="loading" :data="items" row-key="id" border stripe empty-text="暂无符合条件的 IP，请调整筛选或新增 IP">
     <el-table-column label="主图" width="80" fixed="left"><template #default="{row}"><BrandImage :asset-id="row.mainAssetId"/></template></el-table-column>
     <el-table-column prop="name" label="IP 名称" min-width="145" show-overflow-tooltip/>
+    <el-table-column label="IP CODE" min-width="140" show-overflow-tooltip>
+      <template #default="{row}">
+        <el-button v-if="row.code" link type="primary" @click="goToShopProducts(row.code)">
+          <el-tag size="small" effect="plain">{{row.code}}</el-tag>
+        </el-button>
+        <span v-else>未配置</span>
+      </template>
+    </el-table-column>
     <el-table-column label="IP ID" min-width="160"><template #default="{row}"><el-tooltip :content="row.id"><el-button link @click="copy(row.id)">{{row.id.slice(0,12)}}… 复制</el-button></el-tooltip></template></el-table-column>
     <el-table-column label="所属城市" width="90"><template #default="{row}">{{row.city||'待完善'}}</template></el-table-column>
     <el-table-column label="上架状态" width="100"><template #default="{row}"><el-tag :type="row.status==='listed'?'success':'info'">{{statusLabel[row.status]}}</el-tag></template></el-table-column>
@@ -31,7 +39,10 @@
       <el-form-item v-if="form.id" label="IP ID"><el-input :model-value="form.id" readonly/></el-form-item>
       <el-form-item label="IP 名称" required><el-input v-model="form.name" maxlength="60" show-word-limit/></el-form-item>
       <el-form-item label="所属城市"><el-select v-model="form.city" filterable allow-create default-first-option clearable placeholder="选择或输入归属城市" style="width:100%"><el-option v-for="city in cities" :key="city" :label="city" :value="city"/></el-select><small>统一保存城市名称；不改变实体编码和旅行目的地。</small></el-form-item>
-      <el-form-item label="实体关联编码（发布后固定）"><el-input v-model="form.code" :readonly="!!form.id&&form.status!=='new'" maxlength="32" placeholder="可留空自动生成；已有实体须填写对应 IP 编码"/><small>这是角色业务编码，区别于上方 IP ID 和每个实体的完整 NFC 编码。</small></el-form-item>
+      <el-form-item label="IP CODE（发布后固定）">
+        <el-input v-model="form.code" :readonly="!!form.id&&form.status!=='new'" maxlength="32" placeholder="如 HANGZHOU-GUIHUA"/>
+        <small>关联已有实体时请沿用其 IP 编码。创建新 IP 时可留空自动生成，手填建议使用大写城市拼音和 IP 拼音，以连字符分隔。</small>
+      </el-form-item>
       <el-form-item label="简介（选填）"><el-input v-model="form.description" type="textarea" maxlength="500" show-word-limit/></el-form-item>
       <el-form-item label="正式小窝背景">
         <BrandAssetPicker v-model="form.backgroundAssetId" background :disabled="saving"/>
@@ -88,6 +99,7 @@ async function edit(row){formError.value='';try{form.value=row?await brandDetail
 async function closeEdit(done){if(saving.value)return;if(JSON.stringify(form.value)!==formOriginal){try{await ElMessageBox.confirm('修改尚未保存，确定关闭？','未保存修改',{type:'warning',confirmButtonText:'放弃修改',cancelButtonText:'继续编辑'})}catch{return}}done()}
 async function save(){if(!form.value.name?.trim()){formError.value='请填写 IP 名称。';return}saving.value=true;formError.value='';try{const item=form.value,payload=brandPayload(item);await api('/brand-ips'+(item.id?'/'+item.id:''),{method:item.id?'PUT':'POST',body:item.id?{expectedVersion:item.draftVersion,content:payload}:payload});editOpen.value=false;ElMessage.success('草稿已保存，正式内容尚未改变');await load()}catch(e){formError.value=e.message}finally{saving.value=false}}
 function openIpPage(row,name){sessionStorage.setItem('brand-ip-list-scroll',String(window.scrollY));router.push({name,params:{id:row.id},query:{...filters,page:String(filters.page)}})}
+function goToShopProducts(ipCode){router.push({path:'/shop/products',query:{q:ipCode}})}
 function expressions(row){openIpPage(row,'BrandExpressions')}
 async function operate(row,action,releaseId){busy.value=true;error.value='';try{await brandAction(row,action,releaseId);ElMessage.success(action==='list'&&row.status!=='new'&&row.dirty?'已上架，仍使用最近正式版本，草稿未发布':actionLabel[action]+'成功');await load()}catch(e){error.value=e.message}finally{busy.value=false;pending.value=pendingBrandAction()}}
 async function retry(){busy.value=true;try{await retryBrandAction();ElMessage.success('已确认操作成功');await load()}catch(e){error.value=e.message}finally{busy.value=false;pending.value=pendingBrandAction()}}

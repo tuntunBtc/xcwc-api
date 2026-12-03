@@ -47,6 +47,10 @@ export default defineConfig(({ mode, command }) => {
       open: false,
       proxy: {
         '/admin/v1': { target: process.env.XCWH_ADMIN_API_TARGET || 'https://47.114.216.18', changeOrigin: true },
+        '^/assets/shop/products/[a-z0-9_-]+/(?:cover-480|detail-optimized)\\.[0-9a-f]{12}\\.webp$': {
+          target: process.env.XCWH_ADMIN_API_TARGET || 'https://47.114.216.18',
+          changeOrigin: true
+        },
         '^/bird/v1/oss/uploads/[0-9a-f]{32}\\.(?:mp4|png|jpg|jpeg|webp)(?:\\?.*)?$': {
           target: 'https://assets.xinchengip.com',
           changeOrigin: true
