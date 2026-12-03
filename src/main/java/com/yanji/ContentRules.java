@@ -18,6 +18,25 @@ final class ContentRules {
     static String id(JsonNode n,String key){String s=string(n,key,32);if(!s.matches("[A-Za-z0-9_-]{1,32}"))throw fail("INVALID_CONTENT_ID");return s;}
     static List<JsonNode> array(JsonNode n,String key,int max){var a=n.get(key);if(a==null||!a.isArray()||a.size()>max)throw fail("INVALID_CONTENT_ARRAY: "+key);List<JsonNode> list=new ArrayList<>();a.forEach(list::add);return list;}
     static Map<String,JsonNode> index(JsonNode root,String key,int max){Map<String,JsonNode> map=new LinkedHashMap<>();for(var n:array(root,key,max))if(map.put(id(n,"id"),n)!=null)throw fail("DUPLICATE_CONTENT_ID");return map;}
+    static void requireAvailableCharacterCode(JsonNode document, String characterId, String code) {
+        for (var other : document.path("characters")) {
+            if (!other.path("id").asText().equals(characterId) && other.path("code").asText().equalsIgnoreCase(code)) {
+                throw fail("DUPLICATE_CHARACTER_CODE");
+            }
+        }
+    }
+
+    static void rejectNewCharacterCodeCollisions(JsonNode before, JsonNode after) {
+        var previous = index(before, "characters", 500);
+        for (var role : after.path("characters")) {
+            String id = role.path("id").asText();
+            String code = role.path("code").asText();
+            var old = previous.get(id);
+            if (!code.isBlank() && (old == null || !old.path("code").asText().equals(code))) {
+                requireAvailableCharacterCode(after, id, code);
+            }
+        }
+    }
     static void integer(JsonNode n,String key,int min,int max){var v=n.get(key);if(v==null||!v.isIntegralNumber()||!v.canConvertToInt()||v.intValue()<min||v.intValue()>max)throw fail("INVALID_CONTENT_NUMBER: "+key);}
     static void bool(JsonNode n,String key){if(!n.path(key).isBoolean())throw fail("INVALID_CONTENT_BOOLEAN: "+key);}
     static void asset(JsonNode n,Set<String> assets){if(n==null||!n.isTextual()||!n.asText().matches("[0-9a-f]{32}"))throw fail("INVALID_ASSET_ID");assets.add(n.asText());}

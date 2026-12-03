@@ -13,6 +13,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.*;
+import org.springframework.aop.framework.Advised;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -21,6 +22,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.mock.web.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.web.context.request.*;
 
 @SpringBootTest(properties="management-content.directory=${java.io.tmpdir}/xcwc-content-tests")
@@ -170,6 +173,92 @@ class AdminContentTest {
         assertThrows(RegistrationService.Failure.class,()->brands.save("yellow",fresh.get("draftVersion").toString(),invalid));
         assertEquals(a.get("expressions"),brands.detail("yellow").get("expressions"));
     }
+    @Test void brandCitiesNormalizeKnownNamesAndKeepCustomLegacyCodes(){
+        ((ObjectNode)doc.path("characters").get(0)).putObject("brand")
+            .put("cityName","杭州市").put("cityCode","city_old_hangzhou").put("coverAssetId",asset);
+        ((ObjectNode)doc.path("characters").get(1)).putObject("brand")
+            .put("cityName","新郑市").put("cityCode","legacy_new_city").put("coverAssetId",asset);
+        content.save(version(),doc);
+
+        var known=brands.detail("yellow");
+        assertThat(known).containsEntry("city","杭州").containsEntry("cityCode","HANGZHOU");
+        assertThat(brands.list("","杭州市","","",1,20).get("total")).isEqualTo(1);
+        var stored=(JsonNode)content.draft().get("content");
+        assertEquals("city_old_hangzhou",BrandIpContent.character(stored,"yellow").path("brand").path("cityCode").asText());
+        var saved=brands.save("yellow",known.get("draftVersion").toString(),brandInput(known));
+        assertThat(saved).containsEntry("cityCode","HANGZHOU");
+
+        var custom=brands.detail("fixture_two");
+        assertThat(custom).containsEntry("city","新郑市").containsEntry("cityCode","legacy_new_city");
+        var renamed=brands.save("fixture_two",custom.get("draftVersion").toString(),brandInput(custom).put("city","新郑市").put("name","修改名称"));
+        assertThat(renamed).containsEntry("cityCode","legacy_new_city");
+        var created=brands.create(json.createObjectNode().put("name","洛阳小鸟").put("city"," 洛阳市 "));
+        assertThat(created).containsEntry("city","洛阳").containsEntry("cityCode","LUOYANG");
+        assertThat(BrandCityCodes.code("新郑")).isNull();
+    }
+
+    @Test void brandCodeConflictsIgnoreCaseAndAllowUnchangedLegacyDuplicates(){
+        ((ObjectNode)doc.path("characters").get(0)).put("code","HANGZHOU-XiHu");
+        ((ObjectNode)doc.path("characters").get(1)).put("code","hangzhou-xihu");
+        db.update("UPDATE content_workspace SET draft=? WHERE id=1",content.encode(doc));
+
+        var legacy=brands.detail("yellow");
+        var renamed=brands.save("yellow",legacy.get("draftVersion").toString(),
+            brandInput(legacy).put("code","HANGZHOU-XiHu").put("name","仅修改名称"));
+        assertThat(renamed).containsEntry("code","HANGZHOU-XiHu").containsEntry("name","仅修改名称");
+        assertEquals("hangzhou-xihu",brands.detail("fixture_two").get("code"));
+        assertThatThrownBy(()->brands.create(json.createObjectNode().put("name","重复角色").put("code","Hangzhou-Xihu")))
+            .hasMessageContaining("DUPLICATE_CHARACTER_CODE");
+        var other=brands.detail("fixture_three");
+        assertThatThrownBy(()->brands.save("fixture_three",other.get("draftVersion").toString(),
+            brandInput(other).put("code","Hangzhou-Xihu"))).hasMessageContaining("DUPLICATE_CHARACTER_CODE");
+    }
+
+    @Test void publishedBrandRemainsProtectedAfterDelisting() throws Exception {
+        ((ObjectNode)doc.path("characters").get(0)).put("code","HANGZHOU-XiHu");
+        publish();
+        brandAction("yellow","delist",brands.detail("yellow"),requestId());
+        var current=brands.detail("yellow");
+        assertThat(current).containsEntry("code","HANGZHOU-XiHu").containsEntry("status","delisted");
+        assertThatThrownBy(()->brands.save("yellow",current.get("draftVersion").toString(),
+            brandInput(current).put("code","hangzhou-xihu"))).hasMessageContaining("PUBLISHED_IDENTITY_CANNOT_CHANGE");
+        assertThatThrownBy(()->brands.delete("yellow",current.get("draftVersion").toString()))
+            .hasMessageContaining("PUBLISHED_ITEM_CANNOT_BE_DELETED");
+        assertEquals("HANGZHOU-XiHu",BrandIpContent.character(content.published(),"yellow").path("code").asText());
+        db.update("INSERT INTO nest_background_candidates(character_id,version,images_json) VALUES(?,?,?)",
+            "yellow",1,"[{\"imageId\":\"previous-background\"}]");
+        mvc.perform(get("/bird/v1/background-candidates/yellow")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.images[0].imageId").value("previous-background"));
+    }
+
+    @Test void brandLookupUsesExactIdAndHonorsOtherFilters() throws Exception {
+        ((ObjectNode)doc.path("characters").get(1)).put("name","yellow");
+        content.save(version(),doc);
+        mvc.perform(get("/admin/v1/bird/brand-ips").header("Authorization",admin)
+                .param("query","yellow").param("status","new").param("brandIpId","yellow"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+            .andExpect(jsonPath("$.items[0].id").value("yellow"));
+        mvc.perform(get("/admin/v1/bird/brand-ips").header("Authorization",admin)
+                .param("brandIpId","yello"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get("/admin/v1/bird/brand-ips").header("Authorization",admin)
+                .param("brandIpId","yellow").param("city","杭州"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test void deletedBrandDraftNoLongerExposesItsCandidateBackgrounds() throws Exception {
+        var draft=brands.create(json.createObjectNode().put("name","候选背景草稿"));
+        String id=draft.get("id").toString();
+        db.update("INSERT INTO nest_background_candidates(character_id,version,images_json) VALUES(?,?,?)",
+            id,1,"[{\"imageId\":\"draft-background\"}]");
+        mvc.perform(get("/bird/v1/background-candidates/"+id)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.images[0].imageId").value("draft-background"));
+
+        brands.delete(id,draft.get("draftVersion").toString());
+        mvc.perform(get("/bird/v1/background-candidates/"+id)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.version").value(0)).andExpect(jsonPath("$.images.length()").value(0));
+    }
+
     @Test void brandActionsUsePerIpVersionsAndReplayAfterLostResponse(){
         content.save(version(),doc);for(String id:List.of("yellow","fixture_two")){var item=brands.detail(id);brands.save(id,item.get("draftVersion").toString(),brandInput(item));}
         var a=brands.detail("yellow");var b=brands.detail("fixture_two");
@@ -181,6 +270,55 @@ class AdminContentTest {
         assertThrows(RegistrationService.Failure.class,()->brandAction("yellow","delist",a,requestId()));
         var current=brands.detail("yellow");brandAction("yellow","delist",current,requestId());
         assertFalse(BrandIpContent.character(content.published(),"yellow").path("adoptionEnabled").asBoolean());
+    }
+    @Test void parallelBrandPublicationsKeepBothRolesAndReplayTheirOriginalReceipts() throws Exception {
+        var transactionAttributes=Arrays.stream(((Advised)brands).getAdvisors())
+            .map(advisor->advisor.getAdvice()).filter(TransactionInterceptor.class::isInstance)
+            .map(TransactionInterceptor.class::cast).findFirst().orElseThrow().getTransactionAttributeSource();
+        var transactions=Set.of("create","save","action","preview","delete");
+        for(var method:BrandIpService.class.getDeclaredMethods()){
+            if(transactions.contains(method.getName())){
+                assertEquals(TransactionDefinition.ISOLATION_READ_COMMITTED,
+                    transactionAttributes.getTransactionAttribute(method,BrandIpService.class).getIsolationLevel(),method.getName());
+            }
+        }
+
+        content.save(version(),doc);
+        var drafts=new LinkedHashMap<String,Map<String,Object>>();
+        var requests=new LinkedHashMap<String,String>();
+        for(String id:List.of("yellow","fixture_two")){
+            var item=brands.detail(id);
+            drafts.put(id,brands.save(id,item.get("draftVersion").toString(),brandInput(item)));
+            requests.put(id,requestId());
+        }
+        var start=new CyclicBarrier(drafts.size());
+        try(var executor=Executors.newFixedThreadPool(drafts.size())){
+            var publications=new LinkedHashMap<String,Future<Map<String,Object>>>();
+            for(var entry:drafts.entrySet()){
+                String id=entry.getKey();
+                var draft=entry.getValue();
+                publications.put(id,executor.submit(()->{
+                    context(admin);
+                    try{
+                        start.await(10,TimeUnit.SECONDS);
+                        return brandAction(id,"list",draft,requests.get(id));
+                    }finally{
+                        RequestContextHolder.resetRequestAttributes();
+                    }
+                }));
+            }
+            var releases=new LinkedHashMap<String,Object>();
+            for(var entry:publications.entrySet()){
+                releases.put(entry.getKey(),entry.getValue().get(20,TimeUnit.SECONDS).get("releaseId"));
+            }
+            assertEquals(drafts.size(),new HashSet<>(releases.values()).size());
+            var live=content.published();
+            for(String id:drafts.keySet()){
+                assertTrue(BrandIpContent.character(live,id).path("adoptionEnabled").asBoolean());
+                assertEquals(releases.get(id),brandAction(id,"list",drafts.get(id),requests.get(id)).get("releaseId"));
+                assertEquals(1,brands.history(id).size());
+            }
+        }
     }
     @Test void legacyPublishCannotReopenManagedIpOrPublishItsPendingDraft(){
         publish();var a=brands.detail("yellow");brands.save("yellow",a.get("draftVersion").toString(),brandInput(a));

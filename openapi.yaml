@@ -2145,6 +2145,8 @@ paths:
       - {name: q, in: query, schema: {type: string, maxLength: 80}, description: 商品 ID 或标题关键字}
       - {name: city, in: query, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,32}$'}, description: 城市编码}
       - {name: status, in: query, schema: {type: string, enum: [enabled, disabled]}}
+      - {name: ipCode, in: query, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}, description: 精确筛选 IP CODE，可同时传品牌 IP ID。}
+      - {name: brandIpId, in: query, schema: {type: string, pattern: '^[a-f0-9]{32}$'}, description: 精确筛选运营已经明确绑定到该品牌 IP 的商品。}
       - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
       - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
       responses:
@@ -2176,6 +2178,7 @@ paths:
                         code: {type: string, example: HANGZHOU-GUIHUA}
                         name: {type: string, example: 桂花小鸟}
                         cityCode: {type: string, example: HANGZHOU}
+                        brandIpId: {type: string, nullable: true, pattern: '^[a-f0-9]{32}$', description: 真实品牌 IP 的稳定 ID，历史商品代码对应不到真实品牌时为 null。}
         '400': {description: 商品筛选条件不正确}
         '401': {description: 未登录}
         '403': {description: 当前账号缺少商品读权限}
@@ -2184,7 +2187,7 @@ paths:
       summary: 新增商品
       tags: [商城管理]
       security: [{adminBearer: []}]
-      description: 需要 content:edit 权限。商品 ID 可留空由系统自动生成（prd_ 前缀），创建后不可更改；启用时会出现在公开商城。
+      description: 需要 content:edit 权限。商品 ID 可留空由系统自动生成（prd_ 前缀），创建后不可更改。未传 enabled 时默认下架。
       requestBody:
         required: true
         content:
@@ -2255,6 +2258,36 @@ paths:
       responses:
         '204': {description: 商品已删除}
         '400': {description: 无效的商品版本}
+        '401': {description: 未登录}
+        '403': {description: 当前账号缺少商品编辑权限}
+        '404': {description: 商品不存在或已删除}
+        '409': {description: 商品已被修改，code 为 SHOP_VERSION_CONFLICT}
+  /admin/v1/bird/shop/products/{id}/status:
+    parameters:
+    - {name: id, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9_-]{1,64}$'}}
+    put:
+      operationId: setManagedShopProductStatus
+      summary: 独立上架或下架商品
+      tags: [商城管理]
+      security: [{adminBearer: []}]
+      description: 需要 content:edit 权限。使用读取版本更新上下架状态。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, expectedVersion]
+              properties:
+                enabled: {type: boolean}
+                expectedVersion: {type: integer, format: int64, minimum: 0}
+      responses:
+        '200':
+          description: 当前商品详情
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedShopProduct'}
+        '400': {description: 无效的上下架状态或版本}
         '401': {description: 未登录}
         '403': {description: 当前账号缺少商品编辑权限}
         '404': {description: 商品不存在或已删除}
@@ -3712,6 +3745,11 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
       parameters: &listBrandIpsParameters
+      - name: brandIpId
+        in: query
+        description: 按不可变的品牌 IP ID 精确定位，可与其他筛选条件组合。
+        schema:
+          type: string
       - name: query
         in: query
         schema:
@@ -3822,6 +3860,7 @@ paths:
     delete:
       operationId: deleteBrandIpDraft
       summary: 仅删除从未发布且无业务引用的草稿
+      description: 仍有商品显式关联此品牌 IP 时返回 409 BRAND_IP_LINKED_TO_SHOP_PRODUCTS，需先解除商品关联。
       security: &deleteBrandIpDraftSecurity
       - adminBearer: []
       parameters: &deleteBrandIpDraftParameters
@@ -4252,6 +4291,7 @@ paths:
     parameters: *nestParameters
     get:
       summary: 小窝开发版读取角色候选背景
+      description: 已发布的角色下架后保留候选背景。草稿和正式内容均不存在的角色返回空列表。
       responses:
         '200': *backgroundList
 
@@ -5102,7 +5142,12 @@ components:
           maxItems: 10
           description: 商品多张轮播图地址列表，最多 10 张。
           items: {type: string, maxLength: 1024}
-        ipCode: {type: string, nullable: true, pattern: '^[A-Za-z0-9_-]{1,64}$', example: HANGZHOU-GUIHUA, description: 关联品牌 IP CODE（统一建议 城市拼音-IP拼音，保存后自动转为大写）。}
+        ipCode: {type: string, nullable: true, pattern: '^[A-Za-z0-9_-]{1,64}$', example: HANGZHOU-GUIHUA, description: 商品自身的 IP CODE，保存后自动转为大写。}
+        brandIpId:
+          type: string
+          nullable: true
+          pattern: ^[a-f0-9]{32}$
+          description: 运营明确选择的真实品牌 IP ID。修改时省略会保留已保存的绑定，显式 null 解绑。商品自身的 IP CODE 独立配置。
         coverImageUrl:
           type: string
           maxLength: 1024
@@ -5119,15 +5164,17 @@ components:
         sales: {type: integer, nullable: true, minimum: 0, maximum: 2147483647}
         stock: {type: integer, nullable: true, minimum: 0, maximum: 2147483647}
         sortOrder: {type: integer, minimum: 0, maximum: 2147483647}
-        enabled: {type: boolean, description: 创建时默认为启用，修改时省略则延续原状态。}
+        enabled: {type: boolean, description: 创建时默认为下架，修改时省略则延续原状态。}
         expectedVersion: {type: integer, format: int64, minimum: 0}
     ManagedShopProduct:
       allOf:
       - $ref: '#/components/schemas/ManagedShopProductWrite'
       - type: object
-        required: [id, cityName, description, originalPrice, badge, spec, galleryImages, ipCode, purchaseUrl, sales, stock, sortOrder, enabled, version]
+        required: [id, cityName, description, originalPrice, badge, spec, galleryImages, ipCode, brandIpId, brandIpCode, resolvedBrandIpId, purchaseUrl, sales, stock, sortOrder, enabled, version]
         properties:
           version: {type: integer, format: int64, minimum: 0, description: 用于修改或删除的版本，初始目录商品为 0。}
+          brandIpCode: {type: string, nullable: true, description: 关联品牌当前的 CODE。历史商品有唯一精确匹配时也会返回该品牌的 CODE。}
+          resolvedBrandIpId: {type: string, nullable: true, pattern: '^[a-f0-9]{32}$', description: 可用于导航的当前品牌 ID。已绑定的原品牌删除后为 null，即使代码被其他品牌复用。}
     ShopProduct:
       type: object
       additionalProperties: false
