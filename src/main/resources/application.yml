@@ -23,6 +23,8 @@ spring:
   mvc:
     log-request-details: false
 app:
+  diary:
+    companion-enabled: ${APP_DIARY_COMPANION_ENABLED:false}
   analytics:
     admin-token: ${ANALYTICS_ADMIN_TOKEN:}
   checkins:

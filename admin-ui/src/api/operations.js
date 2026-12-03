@@ -1,5 +1,6 @@
 import { getToken } from '@/utils/auth'
 const messages={
+ SHOP_PRODUCT_DUPLICATE:'该商品 ID 已使用。',SHOP_VERSION_CONFLICT:'商品已被其他人修改，请读取最新商品。',SHOP_PRODUCT_NOT_FOUND:'商品不存在或已删除。',
  ASSET_TYPE_MISMATCH:'图集和原声需分别选择正确的素材类型。',ANIMATION_EDITING_DISABLED:'当前环境未开放动画编辑。',INVALID_ANIMATION_TIMELINE:'请检查逐帧时间轴和总时长。',INVALID_ANIMATION_AUDIO:'请选择单音轨 AAC/M4A 文件。',ANIMATION_AUDIO_DURATION_MISMATCH:'原声时长与动画时长相差超过 100 毫秒。',AUDIO_VALIDATOR_UNAVAILABLE:'服务端暂时无法校验音频，请联系管理员。',
 
  IP_NORMAL_EXPRESSION_REQUIRED:'请上传并上架「正常」表情图。',IP_CITY_REQUIRED:'请先填写所属城市。',IP_COVER_REQUIRED:'请先上传 IP 封面。',EXPRESSION_STATES_REQUIRED:'请保留全部标准表情状态。',EXPRESSION_ID_IMMUTABLE:'表情 ID 不可修改，请刷新后重试。',CHARACTER_NOT_FOUND:'该 IP 不存在或已被删除。',IP_HISTORY_NOT_FOUND:'找不到此 IP 的历史版本。',INVALID_IP_ACTION:'不支持的 IP 操作。',
@@ -18,7 +19,7 @@ export async function api(path,options={}) {
  if(options.body && !(options.body instanceof FormData)){headers['Content-Type']='application/json';options.body=JSON.stringify(options.body)}
  const {timeoutMs=20000,...request}=options;
  const response=await fetch(adminPath(path),{...request,headers,signal:AbortSignal.timeout(timeoutMs)});
- if(!response.ok){const e=await response.json().catch(()=>({message:'请求失败'}));const error=new Error((String(e.code||e.message).startsWith('IP_EXPRESSION_REQUIRED:')?'请补齐表情图片：'+String(e.code||e.message).split(':')[1]:null)||messages[e.code]||messages[e.message]||'操作未完成，请检查必填内容和素材配置后重试。');error.code=e.code;throw error}
+ if(!response.ok){const e=await response.json().catch(()=>({message:'请求失败'}));const shopValidation=['INVALID_SHOP_PRODUCT','INVALID_SHOP_QUERY'].includes(e.code)&&typeof e.message==='string'?e.message:null;const error=new Error((String(e.code||e.message).startsWith('IP_EXPRESSION_REQUIRED:')?'请补齐表情图片：'+String(e.code||e.message).split(':')[1]:null)||shopValidation||messages[e.code]||messages[e.message]||'操作未完成，请检查必填内容和素材配置后重试。');error.code=e.code;throw error}
  return response.status===204?null:response.json()
 }
 export const id=()=>crypto.randomUUID().replaceAll('-','');

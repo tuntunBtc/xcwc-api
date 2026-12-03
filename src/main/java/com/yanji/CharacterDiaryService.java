@@ -37,14 +37,17 @@ public class CharacterDiaryService {
     private final RegistrationService users;
     private final DiaryBooks books;
     private final DiaryPlanService plans;
+    private final DiaryCompanionEnrollment companions;
     private final PetDiaryService petDiaries;
     private final Clock clock;
 
-    public CharacterDiaryService(JdbcTemplate db, RegistrationService users, DiaryBooks books, DiaryPlanService plans, PetDiaryService petDiaries, Clock clock) {
+    public CharacterDiaryService(JdbcTemplate db, RegistrationService users, DiaryBooks books, DiaryPlanService plans,
+                                 DiaryCompanionEnrollment companions, PetDiaryService petDiaries, Clock clock) {
         this.db = db;
         this.users = users;
         this.books = books;
         this.plans = plans;
+        this.companions = companions;
         this.petDiaries = petDiaries;
         this.clock = clock;
     }
@@ -60,9 +63,11 @@ public class CharacterDiaryService {
                 (r,n) -> new Calendar(today(), r.getLong(1), r.getObject(2, LocalDate.class), days), book.user(), book.character(), book.pet());
     }
 
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public Day day(String auth, String character, String pet, LocalDate date) {
         DiaryBook book = books.resolve(auth, character, pet);
         checkDate(date);
+        if (date.equals(today())) companions.opened(book);
         return load(book, date);
     }
 
@@ -166,6 +171,7 @@ public class CharacterDiaryService {
                 """, users.randomKey(16), book.user(), book.character(), book.pet(), date, key, input.kind(), text,
                 input.letterId(), input.ownerRevision(), Timestamp.from(clock.instant()));
         if (input.kind().equals("owner_text")) plans.textChanged(book, date, input.ownerRevision()+1, Boolean.TRUE.equals(input.analyzePlans()));
+        companions.opened(book);
         return load(book, date);
     }
 

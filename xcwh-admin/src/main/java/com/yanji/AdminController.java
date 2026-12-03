@@ -30,7 +30,9 @@ public class AdminController {
             Map.of("path","list","name","BrandIps","component","operations/brandIps","meta",Map.of("title","品牌 IP 管理","icon","peoples")),
             Map.of("path",":id/expressions","name","BrandExpressions","component","operations/brandExpressions","hidden",true,"meta",Map.of("title","表情管理","activeMenu","/brand-ips/list"))));
         var legacy=Map.of("path","/operations","component","Layout","redirect","/operations/content","name","Operations","meta",Map.of("title","内容运营","icon","tree"),"children",List.of(Map.of("path","content","name","Content","component","operations/content","meta",Map.of("title","其他内容管理","icon","edit"))));
-        return Map.of("code",200,"data",List.of(brand,legacy));
+        var shop=Map.of("path","/shop","component","Layout","redirect","/shop/products","name","ShopManagement","children",List.of(
+            Map.of("path","products","name","ShopProducts","component","operations/products","meta",Map.of("title","商品管理","icon","shopping"))));
+        return Map.of("code",200,"data",List.of(brand,shop,legacy));
     }
     @GetMapping("/admin/v1/accounts") public Object accounts(){return identity.accounts();}
     @GetMapping("/admin/v1/accounts/{id}") public Object account(@PathVariable long id){return identity.account(id);}

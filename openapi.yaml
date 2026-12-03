@@ -2138,22 +2138,140 @@ paths:
                     type: string
       tags: &myBirdBindingTags
       - 实体与历史领养
+  /admin/v1/bird/shop/products:
+    get:
+      operationId: listManagedShopProducts
+      summary: 管理商品列表，包含已停用商品
+      tags: [商城管理]
+      security: [{adminBearer: []}]
+      description: 需要 content:read 权限。
+      parameters:
+      - {name: q, in: query, schema: {type: string, maxLength: 80}, description: 商品 ID 或标题关键字}
+      - {name: city, in: query, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,32}$'}, description: 城市编码}
+      - {name: status, in: query, schema: {type: string, enum: [enabled, disabled]}}
+      - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+      - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: 商品分页和可用的大写城市编码
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, pageSize, cities]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ManagedShopProduct'}}
+                  total: {type: integer}
+                  page: {type: integer}
+                  pageSize: {type: integer}
+                  cities:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: {type: string, example: HANGZHOU}
+                        name: {type: string, example: 杭州}
+        '400': {description: 商品筛选条件不正确}
+        '401': {description: 未登录}
+        '403': {description: 当前账号缺少商品读权限}
+    post:
+      operationId: createManagedShopProduct
+      summary: 新增商品
+      tags: [商城管理]
+      security: [{adminBearer: []}]
+      description: 需要 content:edit 权限。商品 ID 唯一且保存后不可更改，启用时会出现在公开商城。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/ManagedShopProductWrite'
+              - {type: object, required: [id]}
+      responses:
+        '201':
+          description: 商品已创建
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedShopProduct'}
+        '400': {description: 商品字段校验失败}
+        '401': {description: 未登录}
+        '403': {description: 当前账号缺少商品编辑权限}
+        '409': {description: 商品 ID 已使用，code 为 SHOP_PRODUCT_DUPLICATE}
+  /admin/v1/bird/shop/products/{id}:
+    parameters:
+    - {name: id, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9_-]{1,64}$'}}
+    get:
+      operationId: getManagedShopProduct
+      summary: 查看商品详情
+      tags: [商城管理]
+      security: [{adminBearer: []}]
+      description: 需要 content:read 权限。
+      responses:
+        '200':
+          description: 商品详情
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedShopProduct'}
+        '401': {description: 未登录}
+        '403': {description: 当前账号缺少商品读权限}
+        '404': {description: 商品不存在或已删除}
+    put:
+      operationId: updateManagedShopProduct
+      summary: 按读取版本修改商品
+      tags: [商城管理]
+      security: [{adminBearer: []}]
+      description: 需要 content:edit 权限。更新保留原商品布局与裁切数据。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/ManagedShopProductWrite'
+              - {type: object, required: [expectedVersion]}
+      responses:
+        '200':
+          description: 修改后的商品
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedShopProduct'}
+        '400': {description: 商品字段校验失败}
+        '401': {description: 未登录}
+        '403': {description: 当前账号缺少商品编辑权限}
+        '404': {description: 商品不存在或已删除}
+        '409': {description: 商品已被修改，code 为 SHOP_VERSION_CONFLICT}
+    delete:
+      operationId: deleteManagedShopProduct
+      summary: 删除商品
+      tags: [商城管理]
+      security: [{adminBearer: []}]
+      description: 需要 content:edit 权限。删除后的 ID 保留，不再公开展示商品，也不删除图片素材。
+      parameters:
+      - {name: expectedVersion, in: query, required: true, schema: {type: integer, format: int64, minimum: 0}}
+      responses:
+        '204': {description: 商品已删除}
+        '400': {description: 无效的商品版本}
+        '401': {description: 未登录}
+        '403': {description: 当前账号缺少商品编辑权限}
+        '404': {description: 商品不存在或已删除}
+        '409': {description: 商品已被修改，code 为 SHOP_VERSION_CONFLICT}
   /bird/v1/shop/products:
     get:
       operationId: listShopProducts
-      summary: 公开商城商品列表，不展示销量
-      description: 从校验后的 JSON 启动快照读取；只返回 enabled 商品。价格单位为人民币元；城市列表由全部启用商品生成，不随当前筛选改变。当前内置用户已确认的
-        17 款商品清单（5 座城市，杭州 11 款），展示价格统一为 79.00 元并按配置读取；尚无真实购买链接时 purchaseUrl 为 null，不填演示购买链接。成功响应可公开缓存
+      summary: 公开商城商品列表
+      description: 合并已校验的初始目录与后台已保存的商品设置，只返回启用且未删除的商品。价格单位为人民币元；城市列表由全部启用商品生成，不随当前筛选改变。
+        初始目录有 17 款商品及 5 座城市。尚无真实购买链接时 purchaseUrl 为 null，未录入销量或库存时返回 null。成功响应可公开缓存
         60 秒，弱 ETag 按最终分页表示生成；参数校验通过后，匹配 If-None-Match 返回无正文 304，错误响应不缓存。
       security: &listShopProductsSecurity []
       parameters: &listShopProductsParameters
       - $ref: '#/components/parameters/IfNoneMatch'
       - name: city
         in: query
-        description: 可选城市编码，省略或空串表示全部；未知合法编码返回空列表
+        description: 可选城市编码，支持历史小写与大写城市代码，省略或空串表示全部；未知合法编码返回空列表
         schema:
           type: string
-          pattern: ^[a-z0-9_-]{1,32}$
+          pattern: ^[A-Za-z0-9_-]{1,32}$
       - name: sort
         in: query
         schema:
@@ -2209,9 +2327,9 @@ paths:
     get:
       operationId: getShopProduct
       summary: 公开商品详情，每款商品提供独立完整详情长图
-      description: 无须登录。不存在、停用或格式错误的商品 ID 均返回同一 404，且不缓存。不返回销量字段。前端以 detailImageUrl
+      description: 无须登录。不存在、停用、删除或格式错误的商品 ID 均返回同一 404，且不缓存。前端以 detailImageUrl
         展示完整长图，加购仍以稳定商品 ID 去重，购买沿用购物车至淘宝流程。成功响应可公开缓存 60 秒；匹配弱 ETag 的 If-None-Match
-        返回无正文 304。配置重载后下架商品仍返回 404，不因旧 ETag 返回 304。
+        返回无正文 304。后台下架商品后返回 404，匹配旧 ETag 也要重新判断商品状态。
       security: &getShopProductSecurity []
       parameters: &getShopProductParameters
       - $ref: '#/components/parameters/IfNoneMatch'
@@ -4958,6 +5076,41 @@ components:
           type: string
           maxLength: 32
           pattern: ^[A-Z]{2}-[A-Z][A-Z0-9]{1,7}-[1-9][0-9]{0,18}$
+    ManagedShopProductWrite:
+      type: object
+      required: [title, cityCode, price, coverImageUrl, detailImageUrl]
+      properties:
+        id: {type: string, pattern: '^[a-z0-9_-]{1,64}$'}
+        title: {type: string, minLength: 1, maxLength: 80}
+        cityCode: {type: string, pattern: '^[A-Z0-9_-]{1,32}$', example: HANGZHOU}
+        cityName: {type: string, description: 可省略，由 cityCode 选择城市名称}
+        description: {type: string, maxLength: 500}
+        price: {type: number, minimum: 0.01, maximum: 999999.99, multipleOf: 0.01}
+        coverImageUrl:
+          type: string
+          maxLength: 1024
+          description: 同站点 /assets/ 图片路径或已配置的公共 OSS 图片 HTTPS 地址。
+        detailImageUrl:
+          type: string
+          maxLength: 1024
+          description: 同站点 /assets/ 图片路径或已配置的公共 OSS 图片 HTTPS 地址。
+        purchaseUrl:
+          type: string
+          nullable: true
+          maxLength: 2048
+          description: HTTPS 淘宝或天猫地址，未配置时为 null。
+        sales: {type: integer, nullable: true, minimum: 0, maximum: 2147483647}
+        stock: {type: integer, nullable: true, minimum: 0, maximum: 2147483647}
+        sortOrder: {type: integer, minimum: 0, maximum: 2147483647}
+        enabled: {type: boolean, description: 创建时默认为启用，修改时省略则延续原状态。}
+        expectedVersion: {type: integer, format: int64, minimum: 0}
+    ManagedShopProduct:
+      allOf:
+      - $ref: '#/components/schemas/ManagedShopProductWrite'
+      - type: object
+        required: [id, cityName, description, purchaseUrl, sales, stock, sortOrder, enabled, version]
+        properties:
+          version: {type: integer, format: int64, minimum: 0, description: 用于修改或删除的版本，初始目录商品为 0。}
     ShopProduct:
       type: object
       additionalProperties: false
@@ -4965,6 +5118,7 @@ components:
       - id
       - title
       - cityCode
+      - cityKey
       - cityName
       - remark
       - price
@@ -4976,6 +5130,9 @@ components:
       - coverCrop
       - detailCrop
       - closeHotspot
+      - description
+      - sales
+      - stock
       properties:
         id:
           type: string
@@ -4988,6 +5145,11 @@ components:
         cityCode:
           type: string
           pattern: ^[a-z0-9_-]{1,32}$
+          description: 保留 H5 使用的历史小写城市编码。
+        cityKey:
+          type: string
+          pattern: ^[A-Z0-9_-]{1,32}$
+          example: HANGZHOU
         cityName:
           type: string
           minLength: 1
@@ -4996,6 +5158,19 @@ components:
           type: string
           maxLength: 80
           description: 备注可为空串
+        description:
+          type: string
+          maxLength: 500
+        sales:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: 运营配置的销量，未知时为 null。
+        stock:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: 运营配置的库存，未知时为 null。
         price:
           type: number
           minimum: 0.01
@@ -5006,13 +5181,11 @@ components:
         coverImageUrl:
           type: string
           maxLength: 1024
-          pattern: ^/assets/[A-Za-z0-9][A-Za-z0-9_./-]*\.(png|jpg|jpeg|webp|avif)$
-          description: 同站点公开素材路径，拒绝目录穿越和外部域名
+          description: 同站点 /assets/ 图片路径或已配置的公共 OSS 图片 HTTPS 地址。
         detailImageUrl:
           type: string
           maxLength: 1024
-          pattern: ^/assets/[A-Za-z0-9][A-Za-z0-9_./-]*\.(png|jpg|jpeg|webp|avif)$
-          description: 每款商品独立的一张完整详情长图；前端不再逐项拼接详情标题、描述与价格等细图
+          description: 同站点 /assets/ 图片路径或已配置的公共 OSS 图片 HTTPS 地址。
         purchaseUrl:
           type: string
           nullable: true

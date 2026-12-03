@@ -23,7 +23,13 @@ public class RegistrationService {
     private final String dummyHash = passwords.encode("not-a-user-password");
 
     private final org.springframework.beans.factory.ObjectProvider<PointsService> points;
-    public RegistrationService(JdbcTemplate jdbc, org.springframework.beans.factory.ObjectProvider<PointsService> points) { this.jdbc = jdbc; this.points=points; }
+    private final DiaryCompanionEnrollment companions;
+    public RegistrationService(JdbcTemplate jdbc, org.springframework.beans.factory.ObjectProvider<PointsService> points,
+                               DiaryCompanionEnrollment companions) {
+        this.jdbc = jdbc;
+        this.points = points;
+        this.companions = companions;
+    }
 
     public record Session(String token, String username, Instant expiresAt) {}
     public record Bird(String id, String typeId, String name, boolean claimed, Instant claimedAt, String image, String cityCode, String cityName, String typeName, String skinId, String skinName, String batchNo, String birdCode, String ipCode, String codeCity, String imagePath, boolean active) {}
@@ -219,6 +225,7 @@ public class RegistrationService {
         Instant now=Instant.now();String id=randomKey(16);
         jdbc.update("INSERT INTO bird_binding(id,user_id,bird_id,nickname,adoption_name,request_id,created_at,hatched_at) VALUES(?,?,?,?,?,?,?,?)",
             id,user,birdId,nickname,nickname,requestId,Timestamp.from(now),Timestamp.from(now));
+        if (!roles.isEmpty() && DiaryBooks.id(roles.getFirst())) companions.adopted(user, roles.getFirst(), id);
         if(!jdbc.queryForObject("SELECT initial_reward_received FROM app_user WHERE id=? FOR UPDATE",Boolean.class,user)) {
             points.getObject().welcome(user,id);
             jdbc.update("UPDATE app_user SET initial_reward_received=TRUE WHERE id=?",user);
