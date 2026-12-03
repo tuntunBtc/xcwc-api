@@ -14,6 +14,14 @@
           <el-option v-for="city in cities" :key="city.code" :label="city.name" :value="city.code"/>
         </el-select>
       </el-form-item>
+      <el-form-item label="品牌 IP">
+        <el-select v-model="filters.brandIpId" clearable filterable placeholder="全部品牌 IP" class="brand-filter">
+          <el-option v-for="brand in brands" :key="brand.brandIpId" :label="brandLabel(brand)" :value="brand.brandIpId"/>
+        </el-select>
+      </el-form-item>
+      <el-form-item v-if="filters.ipCode" label="精确商品码">
+        <el-input v-model="filters.ipCode" clearable maxlength="64"/>
+      </el-form-item>
       <el-form-item label="状态">
         <el-select v-model="filters.status" clearable placeholder="全部状态" class="filter-select">
           <el-option label="已上架" value="enabled"/>
@@ -44,12 +52,21 @@
           <el-tag v-if="row.badge" size="small" type="warning" effect="plain" class="badge-tag">{{ row.badge }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="IP CODE" min-width="154" show-overflow-tooltip>
+      <el-table-column label="品牌 IP / 商品码" min-width="170">
         <template #default="{row}">
-          <el-button v-if="row.ipCode" link type="primary" @click="goToBrandIp(row.ipCode)">
-            <el-tag size="small" effect="plain">{{ row.ipCode }}</el-tag>
-          </el-button>
-          <span v-else class="muted">未关联</span>
+          <template v-if="linkedBrand(row)">
+            <el-button v-if="canReadBrand" link type="primary" @click="goToBrandIp(row.resolvedBrandIpId)">
+              {{ brandCode(row) }}
+            </el-button>
+            <span v-else>{{ brandCode(row) }}</span>
+            <div v-if="!row.brandIpId" class="legacy-code">编码匹配 · 未绑定</div>
+            <div v-if="row.ipCode&&row.ipCode!==brandCode(row)" class="legacy-code">商品码 {{ row.ipCode }}</div>
+          </template>
+          <template v-else-if="row.ipCode">
+            <span>{{ row.ipCode }}</span>
+            <div class="legacy-code">历史商品码 · 未关联品牌 IP</div>
+          </template>
+          <span v-else class="muted">未关联品牌 IP</span>
         </template>
       </el-table-column>
       <el-table-column prop="id" label="商品 ID" min-width="136" show-overflow-tooltip/>
@@ -67,15 +84,20 @@
         <template #default="{row}">{{ count(row.stock) }}</template>
       </el-table-column>
       <el-table-column prop="sortOrder" label="排序" width="68" align="right"/>
-      <el-table-column label="状态" width="94">
-        <template #default="{row}"><el-tag :type="row.enabled?'success':'info'">{{ statusText(row) }}</el-tag></template>
+      <el-table-column label="状态" :width="editable?130:94">
+        <template #default="{row}">
+          <el-tag :type="row.enabled?'success':'info'">{{ statusText(row) }}</el-tag>
+          <el-button v-if="editable" link :type="row.enabled?'danger':'primary'" class="status-action"
+            :loading="changingStatus===row.id" :disabled="deleting||!!changingStatus"
+            @click="changeStatus(row)">{{ row.enabled?'下架':'上架' }}</el-button>
+        </template>
       </el-table-column>
       <el-table-column label="操作" :width="editable?175:100" fixed="right">
         <template #default="{row}">
           <el-button link type="primary" @click="openDetails(row.id)">详情</el-button>
           <template v-if="editable">
             <el-button link type="primary" @click="openEditor(row.id)">编辑</el-button>
-            <el-button link type="danger" :disabled="deleting" @click="remove(row)">删除</el-button>
+            <el-button link type="danger" :disabled="deleting||!!changingStatus" @click="remove(row)">删除</el-button>
           </template>
         </template>
       </el-table-column>
@@ -96,10 +118,15 @@
           <h2>{{ detail.title }}</h2><el-tag :type="detail.enabled?'success':'info'">{{ statusText(detail) }}</el-tag>
         </div>
         <el-descriptions :column="2" border class="detail-data">
-          <el-descriptions-item label="IP CODE">
-            <el-button v-if="detail.ipCode" link type="primary" @click="goToBrandIp(detail.ipCode)">{{ detail.ipCode }}</el-button>
-            <span v-else>未关联</span>
+          <el-descriptions-item label="品牌 IP">
+            <template v-if="linkedBrand(detail)">
+              <el-button v-if="canReadBrand" link type="primary" @click="goToBrandIp(detail.resolvedBrandIpId)">{{ linkedBrand(detail).name }} · {{ brandCode(detail) }}</el-button>
+              <span v-else>{{ linkedBrand(detail).name }} · {{ brandCode(detail) }}</span>
+              <div v-if="!detail.brandIpId" class="legacy-code">编码匹配 · 未绑定</div>
+            </template>
+            <span v-else>未关联品牌 IP</span>
           </el-descriptions-item>
+          <el-descriptions-item label="商品 IP CODE">{{ detail.ipCode||'未配置' }}</el-descriptions-item>
           <el-descriptions-item label="商品 ID">{{ detail.id }}</el-descriptions-item>
           <el-descriptions-item label="城市">{{ detail.cityName }} · {{ detail.cityCode }}</el-descriptions-item>
           <el-descriptions-item label="金额">{{ money(detail.price) }}</el-descriptions-item>
@@ -160,11 +187,16 @@
           <el-form-item label="商品名称" required>
             <el-input v-model="form.title" maxlength="80"/>
           </el-form-item>
-          <el-form-item label="IP CODE（关联品牌 IP）">
-            <el-select v-model="form.ipCode" clearable filterable allow-create default-first-option
-              placeholder="选择品牌 IP 或输入（如 HANGZHOU-GUIHUA）" class="field" @change="onIpCodeChange">
-              <el-option v-for="ip in ipCodes" :key="ip.code" :label="ip.name+' · '+ip.code" :value="ip.code"/>
+          <el-form-item label="关联品牌 IP">
+            <el-select v-model="form.brandIpId" clearable filterable
+              placeholder="选择已有品牌 IP" class="field" @change="onBrandIpChange">
+              <el-option v-if="form.brandIpId&&!brandById.has(form.brandIpId)" label="原关联品牌 IP 不可用"
+                :value="form.brandIpId" disabled/>
+              <el-option v-for="brand in brands" :key="brand.brandIpId" :label="brandLabel(brand)" :value="brand.brandIpId"/>
             </el-select>
+          </el-form-item>
+          <el-form-item label="商品 IP CODE">
+            <el-input v-model="form.ipCode" maxlength="64" placeholder="可保留历史商品码"/>
           </el-form-item>
           <el-form-item label="商品 ID">
             <el-input v-model="form.id" :readonly="!!editingId"
@@ -199,11 +231,8 @@
           <el-form-item label="排序" required>
             <el-input-number v-model="form.sortOrder" :min="0" :max="countLimit" :precision="0" controls-position="right" class="field"/>
           </el-form-item>
-          <el-form-item label="商城状态">
-            <el-switch v-model="form.enabled" active-text="上架" inactive-text="下架"/>
-            <span class="form-hint">保存后，商城按此状态展示。</span>
-          </el-form-item>
         </div>
+        <p v-if="!editingId" class="field-note">新增商品默认为下架，可在列表上架。</p>
         <p class="field-note">销量和库存由运营手工维护。淘宝订单和库存不自动同步，留空则显示「未配置」。</p>
         <el-form-item label="商品描述">
           <el-input v-model="form.description" type="textarea" :rows="3" :maxlength="descriptionLimit" show-word-limit/>
@@ -255,8 +284,8 @@ import useUserStore from '@/store/modules/user'
 import ProductImageField from './components/ProductImageField.vue'
 
 const route = useRoute(), router = useRouter()
-function goToBrandIp(ipCode){
-  router.push({ path: '/brand-ips/list', query: { query: ipCode } })
+function goToBrandIp(id){
+  router.push({ path: '/brand-ips/list', query: { brandIpId: id } })
 }
 
 const endpoint = '/shop/products'
@@ -268,10 +297,12 @@ const imageHosts = new Set(['assets.xinchengip.com','bird.xinchengip.com','api.x
 const staticImage = /^\/assets\/[A-Za-z0-9][A-Za-z0-9_./-]*\.(png|jpe?g|webp|avif)$/
 const uploadedImage = /^\/(?:test\/)?bird\/v1\/oss\/uploads\/[a-f0-9]{32}\.(png|jpe?g|webp|avif)$/
 const editable = computed(() => useUserStore().permissions.includes('content:edit'))
+const canReadBrand = computed(() => useUserStore().permissions.includes('brand:read'))
 const itemPath = id => endpoint+'/'+encodeURIComponent(id)
 const money = price => '¥'+Number(price).toFixed(2)
 const count = number => number ?? '未配置'
 const statusText = product => product.enabled ? '已上架' : '已下架'
+const brandLabel = brand => brand.name+' · '+brand.code
 function httpsLink(value){
   if(typeof value!=='string'||!/^https:\/\/[^\s]+$/i.test(value)) return false
   try{
@@ -289,11 +320,15 @@ function imageSrc(value){
     (staticImage.test(path)||uploadedImage.test(path)) ? value : ''
 }
 
-const emptyFilters = () => ({q:'',city:'',status:''})
+const emptyFilters = () => ({q:'',city:'',status:'',brandIpId:'',ipCode:''})
 const filters = reactive(emptyFilters())
 let applied = emptyFilters()
 const page = ref(1), total = ref(0), items = ref([]), cities = ref([]), ipCodes = ref([])
-const loading = ref(false), listError = ref(''), deleting = ref(false)
+const brands = computed(() => ipCodes.value.filter(option => option.brandIpId))
+const brandById = computed(() => new Map(brands.value.map(brand => [brand.brandIpId,brand])))
+const linkedBrand = product => brandById.value.get(product.resolvedBrandIpId)
+const brandCode = product => product.brandIpCode || linkedBrand(product)?.code
+const loading = ref(false), listError = ref(''), deleting = ref(false), changingStatus = ref('')
 let listRequest = 0
 
 async function loadList(){
@@ -331,6 +366,11 @@ function search(){
   loadList()
 }
 function reset(){
+  const {q,ipCode,brandIpId,...others} = route.query
+  if(q||ipCode||brandIpId){
+    router.replace({path:route.path,query:others})
+    return
+  }
   Object.assign(filters,emptyFilters())
   search()
 }
@@ -363,10 +403,11 @@ function editFromDetail(){
 
 const blank = () => ({
   id:'',title:'',cityCode:'',description:'',price:null,originalPrice:null,badge:'',spec:'',
-  galleryImages:[],ipCode:'',sales:null,stock:null,
-  coverImageUrl:'',detailImageUrl:'',purchaseUrl:'',sortOrder:0,enabled:false
+  galleryImages:[],ipCode:'',brandIpId:'',sales:null,stock:null,
+  coverImageUrl:'',detailImageUrl:'',purchaseUrl:'',sortOrder:0
 })
 const form = ref(blank()), editingId = ref(''), original = ref(''), editingVersion = ref(null)
+const originalBrandIpId = ref('')
 const editorOpen = ref(false), editorLoading = ref(false), editorReady = ref(false), editorError = ref('')
 const saving = ref(false), stale = ref(false), uploading = reactive({cover:false,detail:false,gallery:{}})
 const editorBusy = computed(() => saving.value||uploading.cover||uploading.detail||Object.values(uploading.gallery).some(Boolean))
@@ -395,6 +436,7 @@ function applyForm(product = blank()){
   values.galleryImages = Array.isArray(product.galleryImages) ? [...product.galleryImages] : []
   form.value = values
   editingVersion.value = product.version
+  originalBrandIpId.value = values.brandIpId
   original.value = JSON.stringify(values)
   uploading.gallery = {}
   editorReady.value = true
@@ -443,14 +485,11 @@ async function reloadEditor(){
   if(!editorBusy.value&&await confirmDiscard()) await loadEditor()
 }
 
-function onIpCodeChange(value){
-  const code = String(value || '').trim().toUpperCase()
-  if(!code) return
-  form.value.ipCode = code
-  const matched = ipCodes.value.find(ip => ip.code === code)
-  const inferredCity = matched?.cityCode || code.split('-')[0]
-  if(inferredCity && cities.value.some(c => c.code === inferredCity)){
-    form.value.cityCode = inferredCity
+function onBrandIpChange(id){
+  if(form.value.cityCode) return
+  const defaultCity = brandById.value.get(id)?.cityCode
+  if(defaultCity&&cities.value.some(city => city.code===defaultCity)){
+    form.value.cityCode = defaultCity
   }
 }
 
@@ -476,8 +515,15 @@ async function saveProduct(){
   editorError.value = validate(product)
   if(editorError.value) return
   saving.value = true
-  if(editingId.value) product.expectedVersion = editingVersion.value
-  else if(!product.id) delete product.id
+  if(editingId.value){
+    product.expectedVersion = editingVersion.value
+    if(product.brandIpId===originalBrandIpId.value) delete product.brandIpId
+    else product.brandIpId ||= null
+  }else{
+    if(!product.id) delete product.id
+    product.brandIpId ||= null
+    product.enabled = false
+  }
   product.purchaseUrl ||= null
   if(product.originalPrice==='') product.originalPrice = null
   try{
@@ -492,8 +538,32 @@ async function saveProduct(){
     saving.value = false
   }
 }
+async function changeStatus(product){
+  if(!editable.value||deleting.value||changingStatus.value) return
+  const enabled = !product.enabled
+  const action = enabled?'上架':'下架'
+  changingStatus.value = product.id
+  try{
+    await ElMessageBox.confirm('确定'+action+'「'+product.title+'」？',action+'商品',{
+      confirmButtonText:action,cancelButtonText:'取消'
+    })
+    await api(itemPath(product.id)+'/status',{method:'PUT',body:{enabled,expectedVersion:product.version}})
+    ElMessage.success('商品已'+action)
+    await loadList()
+  }catch(error){
+    if(error==='cancel'||error==='close') return
+    if(error.code==='SHOP_VERSION_CONFLICT'){
+      ElMessage.warning('商品已被其他人修改，请核对最新状态后重试。')
+      await loadList()
+    }else{
+      ElMessage.error(error.message)
+    }
+  }finally{
+    changingStatus.value = ''
+  }
+}
 async function remove(product){
-  if(!editable.value||deleting.value) return
+  if(!editable.value||deleting.value||changingStatus.value) return
   deleting.value = true
   try{
     await ElMessageBox.confirm('删除「'+product.title+'」后，该商品将从商城和管理列表移除。','删除商品',{
@@ -511,9 +581,10 @@ async function remove(product){
   }
 }
 
-watch(() => route.query.q,value => {
-  if(route.name!=='ShopProducts') return
-  Object.assign(filters,emptyFilters(),{q:typeof value==='string'?value.trim():''})
+const queryText = value => typeof value==='string'?value.trim():''
+watch(() => [route.name,route.query.q,route.query.ipCode,route.query.brandIpId],([name,q,ipCode,brandIpId]) => {
+  if(name!=='ShopProducts') return
+  Object.assign(filters,emptyFilters(),{q:queryText(q),ipCode:queryText(ipCode),brandIpId:queryText(brandIpId)})
   search()
 },{immediate:true})
 onBeforeRouteLeave(() => !editorOpen.value||(!editorBusy.value&&confirmDiscard()))
@@ -526,6 +597,7 @@ onBeforeRouteLeave(() => !editorOpen.value||(!editorBusy.value&&confirmDiscard()
 .page-heading h1,.detail-heading h2{margin:0;font-size:22px}
 .filters{padding:16px 16px 0;background:var(--el-fill-color-light);border:1px solid var(--el-border-color-light);border-radius:6px;margin-bottom:16px}
 .filter-select{width:136px}
+.brand-filter{width:210px}
 .pagination{margin-top:16px;color:var(--el-text-color-secondary);font-size:14px}
 .el-alert{margin-bottom:12px}
 .product-cover{width:48px;height:48px;display:block;border-radius:4px;background:var(--el-fill-color-light)}
@@ -541,12 +613,13 @@ onBeforeRouteLeave(() => !editorOpen.value||(!editorBusy.value&&confirmDiscard()
 .detail-images .el-image{width:100%;min-height:110px;padding:6px;background:var(--el-fill-color-light)}
 .form-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 14px}
 .field{width:100%}
-.form-hint,.field-note{font-size:13px;line-height:1.5;color:var(--el-text-color-regular)}
-.form-hint{width:100%;margin-top:4px}
+.field-note{font-size:13px;line-height:1.5;color:var(--el-text-color-regular)}
 .field-note{margin:0 0 16px}
 .title-cell{margin-right:6px}
 .badge-tag{vertical-align:middle}
 .muted{color:var(--el-text-color-secondary);font-size:12px}
+.legacy-code{color:var(--el-text-color-secondary);font-size:12px;overflow-wrap:anywhere}
+.status-action{margin-left:6px}
 .original-price{color:var(--el-text-color-secondary);font-size:12px;text-decoration:line-through}
 .detail-gallery{margin-top:18px}
 .detail-gallery h3{margin:0 0 10px;font-size:15px}

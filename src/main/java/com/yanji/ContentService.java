@@ -35,9 +35,11 @@ public class ContentService {
         var a=access.require("content:edit");var current=lock();
         if(((Number)current.get("version")).longValue()!=expected)throw failure(HttpStatus.CONFLICT,"CONTENT_VERSION_CONFLICT");
         ContentRules.fields(document,"schemaVersion","characters","appearances","accessories","pages","products");
-        document=BrandIpContent.pinManaged(document,parse((String)current.get("draft")),db.queryForList("SELECT character_id FROM brand_ip_revision",String.class));
+        var previousDraft=parse((String)current.get("draft"));
+        document=BrandIpContent.pinManaged(document,previousDraft,db.queryForList("SELECT character_id FROM brand_ip_revision",String.class));
+        ContentRules.rejectNewCharacterCodeCollisions(previousDraft,document);
         if(!animationEditing){
-            var oldLooks=ContentRules.index(parse((String)current.get("draft")),"appearances",5000);
+            var oldLooks=ContentRules.index(previousDraft,"appearances",5000);
             var nextLooks=ContentRules.index(document,"appearances",5000);
             Set<String> ids=new HashSet<>(oldLooks.keySet());
             ids.addAll(nextLooks.keySet());
@@ -112,6 +114,8 @@ public class ContentService {
             default -> source=BrandIpContent.publishableDraft(parse((String)workspace.get("draft")),characterId);
         }
         var document=BrandIpContent.merge(live,source,characterId,enabled);
+        if(action.equals("publish") || (action.equals("list") && existing==null))
+            ContentRules.rejectNewCharacterCodeCollisions(live,document);
         var refs=validateFiles(document);
         String id=keys.randomKey(16);
         db.update("INSERT INTO content_release(id,workspace_version,payload,actor_id,created_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP)",id,expected,encode(document),actor.id());
@@ -126,7 +130,9 @@ public class ContentService {
         var a=access.require("content:publish");var workspace=lock();String hash=RegistrationService.digest(encode(Arrays.asList(expected,target)));var old=replay(a.id(),request,hash);if(old!=null)return old;
         if(((Number)workspace.get("version")).longValue()!=expected)throw failure(HttpStatus.CONFLICT,"CONTENT_VERSION_CONFLICT");
         JsonNode candidate=target==null?parse((String)workspace.get("draft")):release(target);
-        JsonNode doc=BrandIpContent.pinManaged(candidate,published(),db.queryForList("SELECT character_id FROM brand_ip_revision",String.class));
+        var live=published();
+        JsonNode doc=BrandIpContent.pinManaged(candidate,live,db.queryForList("SELECT character_id FROM brand_ip_revision",String.class));
+        if(target==null)ContentRules.rejectNewCharacterCodeCollisions(live,doc);
         Set<String> refs=validateFiles(doc);
         // New publications may not silently remove existing role/wardrobe identities or compatibility.
         if(target==null){for(String previous:db.queryForList("SELECT payload FROM content_release",String.class))ContentRules.preserve(parse(previous),doc);}

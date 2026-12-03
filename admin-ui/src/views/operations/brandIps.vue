@@ -6,6 +6,7 @@
     <el-form-item label="名称 / IP CODE / ID"><el-input v-model="filters.query" placeholder="输入 IP 名称、IP CODE 或 ID" clearable @keyup.enter="search"/></el-form-item>
     <el-form-item label="城市"><el-select v-model="filters.city" clearable filterable placeholder="全部城市" style="width:150px"><el-option v-for="city in cities" :key="city" :label="city" :value="city"/></el-select></el-form-item>
     <el-form-item label="状态"><el-select v-model="filters.status" clearable placeholder="全部状态" style="width:140px"><el-option label="未上架" value="new"/><el-option label="已上架" value="listed"/><el-option label="已下架" value="delisted"/></el-select></el-form-item>
+    <el-form-item v-if="filters.brandIpId" label="关联定位"><el-tag closable @close="clearBrandFilter">已定位品牌 IP</el-tag></el-form-item>
     <el-form-item><el-button type="primary" @click="search">搜索</el-button><el-button @click="reset">重置</el-button></el-form-item>
   </el-form>
   <el-alert v-if="error" :title="error" type="error" show-icon :closable="false"><el-button link @click="load">重新加载</el-button></el-alert>
@@ -14,9 +15,10 @@
     <el-table-column prop="name" label="IP 名称" min-width="145" show-overflow-tooltip/>
     <el-table-column label="IP CODE" min-width="140" show-overflow-tooltip>
       <template #default="{row}">
-        <el-button v-if="row.code" link type="primary" @click="goToShopProducts(row.code)">
+        <el-button v-if="row.code&&canReadShop" link type="primary" @click="goToShopProducts(row.id)">
           <el-tag size="small" effect="plain">{{row.code}}</el-tag>
         </el-button>
+        <span v-else-if="row.code">{{row.code}}</span>
         <span v-else>未配置</span>
       </template>
     </el-table-column>
@@ -83,28 +85,57 @@
 import {ElMessage,ElMessageBox} from 'element-plus'
 import {api} from '@/api/operations'
 import {brandDetail,brandPayload,brandAction,canBrand,pendingBrandAction,retryBrandAction} from '@/api/brand-ip'
+import useUserStore from '@/store/modules/user'
 import BrandImage from './components/BrandImage.vue'
 import BrandPreview from './components/BrandPreview.vue'
 import BrandAssetPicker from './components/BrandAssetPicker.vue'
 const route=useRoute(),router=useRouter(),items=ref([]),cities=ref([]),total=ref(0),loading=ref(false),busy=ref(false),error=ref(''),pending=ref(pendingBrandAction())
-const filters=reactive({query:String(route.query.query||''),city:String(route.query.city||''),status:String(route.query.status||''),page:Math.max(1,Number(route.query.page)||1)})
+const user=useUserStore(),canReadShop=computed(()=>user.permissions.includes('content:read'))
+const initialFilters=query=>({
+  query:String(query.query||''),city:String(query.city||''),status:String(query.status||''),
+  brandIpId:typeof query.brandIpId==='string'?query.brandIpId:'',page:Math.max(1,Number(query.page)||1)
+})
+const filters=reactive(initialFilters(route.query))
+const listQuery=()=>({
+  query:filters.query||'',city:filters.city||'',status:filters.status||'',
+  ...(filters.brandIpId?{brandIpId:filters.brandIpId}:{}),page:String(filters.page)
+})
 const statusLabel={new:'未上架',listed:'已上架',delisted:'已下架'},actionLabel={list:'上架',delist:'下架',publish:'发布更新',rollback:'回滚'}
 const editOpen=ref(false),saving=ref(false),form=ref({}),formError=ref('');let formOriginal=''
 const previewOpen=ref(false),previewItem=ref(null),historyOpen=ref(false),history=ref([]),historyItem=ref(null)
-async function load(){loading.value=true;error.value='';try{const r=await api('/brand-ips?'+new URLSearchParams({...filters,size:20}));items.value=r.items;total.value=r.total;cities.value=r.cities}catch(e){error.value=e.message}finally{loading.value=false}}
-async function searchPage(){await router.replace({query:{...filters,page:String(filters.page)}});await load()}
-function search(){filters.page=1;searchPage()}function reset(){Object.assign(filters,{query:'',city:'',status:'',page:1});searchPage()}
+let listRequest=0
+async function load(){
+  const request=++listRequest
+  loading.value=true;error.value=''
+  try{
+    const result=await api('/brand-ips?'+new URLSearchParams({...listQuery(),size:20}))
+    if(request!==listRequest)return
+    items.value=result.items;total.value=result.total;cities.value=result.cities
+  }catch(e){if(request===listRequest)error.value=e.message}
+  finally{if(request===listRequest)loading.value=false}
+}
+async function searchPage(){await router.replace({query:listQuery()});await load()}
+function search(){filters.page=1;searchPage()}
+function reset(){Object.assign(filters,initialFilters({}));searchPage()}
+function clearBrandFilter(){filters.brandIpId='';search()}
 async function copy(value,label='IP ID'){try{await navigator.clipboard.writeText(value);ElMessage.success('已复制完整 '+label)}catch{ElMessage.warning('复制失败，请从提示中选择完整 ID')}}
 async function edit(row){formError.value='';try{form.value=row?await brandDetail(row.id):{name:'',description:'',city:'',coverAssetId:'',backgroundAssetId:''};formOriginal=JSON.stringify(form.value);editOpen.value=true}catch(e){error.value=e.message}}
 async function closeEdit(done){if(saving.value)return;if(JSON.stringify(form.value)!==formOriginal){try{await ElMessageBox.confirm('修改尚未保存，确定关闭？','未保存修改',{type:'warning',confirmButtonText:'放弃修改',cancelButtonText:'继续编辑'})}catch{return}}done()}
 async function save(){if(!form.value.name?.trim()){formError.value='请填写 IP 名称。';return}saving.value=true;formError.value='';try{const item=form.value,payload=brandPayload(item);await api('/brand-ips'+(item.id?'/'+item.id:''),{method:item.id?'PUT':'POST',body:item.id?{expectedVersion:item.draftVersion,content:payload}:payload});editOpen.value=false;ElMessage.success('草稿已保存，正式内容尚未改变');await load()}catch(e){formError.value=e.message}finally{saving.value=false}}
-function openIpPage(row,name){sessionStorage.setItem('brand-ip-list-scroll',String(window.scrollY));router.push({name,params:{id:row.id},query:{...filters,page:String(filters.page)}})}
-function goToShopProducts(ipCode){router.push({path:'/shop/products',query:{q:ipCode}})}
+function openIpPage(row,name){sessionStorage.setItem('brand-ip-list-scroll',String(window.scrollY));router.push({name,params:{id:row.id},query:listQuery()})}
+function goToShopProducts(brandIpId){router.push({path:'/shop/products',query:{brandIpId}})}
 function expressions(row){openIpPage(row,'BrandExpressions')}
 async function operate(row,action,releaseId){busy.value=true;error.value='';try{await brandAction(row,action,releaseId);ElMessage.success(action==='list'&&row.status!=='new'&&row.dirty?'已上架，仍使用最近正式版本，草稿未发布':actionLabel[action]+'成功');await load()}catch(e){error.value=e.message}finally{busy.value=false;pending.value=pendingBrandAction()}}
 async function retry(){busy.value=true;try{await retryBrandAction();ElMessage.success('已确认操作成功');await load()}catch(e){error.value=e.message}finally{busy.value=false;pending.value=pendingBrandAction()}}
 async function more(row,command){try{if(command==='publish'){await operate(row,'publish');return}if(command==='preview'){await api('/brand-ips/'+row.id+'/preview',{method:'POST'});previewItem.value=await brandDetail(row.id);previewOpen.value=true}else if(command==='history'){historyItem.value=row;history.value=await api('/brand-ips/'+row.id+'/history');historyOpen.value=true}else if(command==='delete'){await ElMessageBox.confirm('仅删除未发布草稿，不删除素材原文件。确定删除？','删除草稿',{type:'warning'});await api('/brand-ips/'+row.id+'?expectedVersion='+encodeURIComponent(row.draftVersion),{method:'DELETE'});await load()}}catch(e){if(e!=='cancel'&&e!=='close')error.value=e.message}}
 async function rollback(release){try{await ElMessageBox.confirm('恢复版本 '+release.release_id+' 的内容。当前上下架状态与草稿会保留，确定继续？','回滚内容',{type:'warning'});const row=await brandDetail(historyItem.value.id);await operate(row,'rollback',release.release_id);history.value=await api('/brand-ips/'+row.id+'/history')}catch(e){if(e!=='cancel'&&e!=='close')error.value=e.message}}
+watch(()=>route.query.brandIpId,()=>{
+  if(route.name!=='BrandIps')return
+  const next=initialFilters(route.query)
+  if(next.brandIpId===filters.brandIpId)return
+  Object.assign(filters,next)
+  load()
+})
 onMounted(async()=>{await load();await nextTick();window.scrollTo(0,Number(sessionStorage.getItem('brand-ip-list-scroll')||0))})
 </script>
 <style scoped>

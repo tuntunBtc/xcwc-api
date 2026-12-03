@@ -50,4 +50,17 @@ class BrandIpContentTest {
         ((ObjectNode) draft.withArray("characters").get(0)).put("defaultAppearanceId", "a_look").put("code", "changed");
         assertThrows(RegistrationService.Failure.class, () -> BrandIpContent.merge(live, draft, "a", null));
     }
+
+    @Test void checksOnlyNewCaseInsensitiveCodeCollisions() {
+        var existing = fixture();
+        ((ObjectNode) existing.withArray("characters").get(0)).put("code", "Legacy");
+        ((ObjectNode) existing.withArray("characters").get(1)).put("code", "legacy");
+        var updated = existing.deepCopy();
+        ((ObjectNode) updated.withArray("characters").get(0)).put("name", "updated name");
+        assertDoesNotThrow(() -> ContentRules.rejectNewCharacterCodeCollisions(existing, updated));
+        updated.withArray("characters").addObject().put("id", "new").put("code", "LEGACY");
+        var failure = assertThrows(RegistrationService.Failure.class,
+            () -> ContentRules.rejectNewCharacterCodeCollisions(existing, updated));
+        assertEquals("DUPLICATE_CHARACTER_CODE", failure.getMessage());
+    }
 }

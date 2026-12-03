@@ -2,6 +2,7 @@ package com.yanji;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
@@ -25,6 +26,10 @@ class ShopProductOverrides {
         return db.query("SELECT content_json, enabled, deleted, version FROM shop_product_override", this::row);
     }
 
+    List<Entry> listForUpdate() {
+        return db.query("SELECT content_json, enabled, deleted, version FROM shop_product_override FOR UPDATE", this::row);
+    }
+
     Optional<Entry> find(String id) {
         return db.query("SELECT content_json, enabled, deleted, version FROM shop_product_override WHERE id=?", this::row, id)
             .stream().findFirst();
@@ -40,6 +45,11 @@ class ShopProductOverrides {
             json(entry), entry.enabled(), entry.deleted(), entry.version(), entry.product().id(), expectedVersion) == 1;
     }
 
+    boolean replaceStatus(Entry entry, long expectedVersion) {
+        return db.update("UPDATE shop_product_override SET enabled=?,version=? WHERE id=? AND deleted=FALSE AND version=?",
+            entry.enabled(), entry.version(), entry.product().id(), expectedVersion) == 1;
+    }
+
     private Entry row(ResultSet row, int index) throws SQLException {
         try {
             var product = mapper.readValue(row.getString("content_json"), ShopCatalogService.Product.class);
@@ -51,7 +61,11 @@ class ShopProductOverrides {
 
     private String json(Entry entry) {
         try {
-            return mapper.writeValueAsString(entry.product());
+            ObjectNode stored = mapper.valueToTree(entry.product());
+            stored.put("price", entry.product().price());
+            stored.put("originalPrice", entry.product().originalPrice());
+            if (entry.product().brandIpId() != null) stored.put("brandIpId", entry.product().brandIpId());
+            return mapper.writeValueAsString(stored);
         } catch (JsonProcessingException error) {
             throw new IllegalStateException("商城商品记录无法写入", error);
         }

@@ -28,9 +28,13 @@ public class NestInteractionService {
             (rs,n)->new Snapshot(rs.getLong(1),rs.getLong(2),content.parse(rs.getString(3)),rs.getString(4)==null?null:content.parse(rs.getString(4))),id);
         return rows.isEmpty()?new Snapshot(0,0,content.parse("[]"),null):rows.getFirst();
     }
+    private JsonNode draftContent(boolean lock) {
+        return content.parse(db.queryForObject(
+            "SELECT draft FROM content_workspace WHERE id=1" + (lock ? " FOR UPDATE" : ""), String.class));
+    }
+
     private void requireRole(String id, boolean lock) {
-        var doc=content.parse(db.queryForObject("SELECT draft FROM content_workspace WHERE id=1"+(lock?" FOR UPDATE":""),String.class));
-        if(BrandIpContent.character(doc,id)==null)throw ContentService.failure(HttpStatus.NOT_FOUND,"CHARACTER_NOT_FOUND");
+        if(BrandIpContent.character(draftContent(lock),id)==null)throw ContentService.failure(HttpStatus.NOT_FOUND,"CHARACTER_NOT_FOUND");
     }
     private void checkVersion(Long expected, long current) {
         if(expected==null)throw invalid("NEST_VERSION_REQUIRED");
@@ -78,10 +82,19 @@ public class NestInteractionService {
 
     public record Backgrounds(long version, JsonNode images) {}
 
-    public Backgrounds backgrounds(String id) {
+    private Backgrounds backgrounds(String id) {
         var rows = db.query("SELECT version,images_json FROM nest_background_candidates WHERE character_id=?",
             (rs,n) -> new Backgrounds(rs.getLong(1), content.parse(rs.getString(2))), id);
         return rows.isEmpty() ? new Backgrounds(0, content.parse("[]")) : rows.getFirst();
+    }
+
+    public Backgrounds previewBackgrounds(String id) {
+        var configured = backgrounds(id);
+        if (configured.images().isEmpty()) return configured;
+        // Delisting stops new adoptions and keeps resources available for existing pets.
+        if (BrandIpContent.character(content.published(), id) != null ||
+            BrandIpContent.character(draftContent(false), id) != null) return configured;
+        return new Backgrounds(0, content.parse("[]"));
     }
 
     public Backgrounds adminBackgrounds(String id) {

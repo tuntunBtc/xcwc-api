@@ -7,7 +7,7 @@
 +            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products)(?:[?]|$)") {
 +                set $namespace_methods "${namespace_methods}:POST:";
 +            }
-+            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64})(?:[?]|$)") {
++            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64}(?:/status)?)(?:[?]|$)") {
 +                set $namespace_methods "${namespace_methods}:PUT:";
 +            }
 +            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64})(?:[?]|$)") {
@@ -23,11 +23,11 @@
 +        }
 @@ -278 +297 @@
 -            if ($request_uri !~ "^/test/admin/v1/(?:getInfo|getRouters|captchaImage|bird/brand-ips|bird/brand-ips/[0-9a-f]{32}|bird/brand-ips/[0-9a-f]{32}/nest-interactions|assets/[0-9a-f]{32}(?:/thumbnail)?|logout|bird/brand-ips/[0-9a-f]{32}/nest-interactions/publish|bird/brand-ips/[0-9a-f]{32}/nest-interactions)(?:[?].*)?$") { return 404; }
-+            if ($request_uri !~ "^/test/admin/v1/(?:bird/shop/products(?:/[a-z0-9_-]{1,64})?|getInfo|getRouters|captchaImage|bird/brand-ips|bird/brand-ips/[0-9a-f]{32}|bird/brand-ips/[0-9a-f]{32}/nest-interactions|assets/[0-9a-f]{32}(?:/thumbnail)?|logout|bird/brand-ips/[0-9a-f]{32}/nest-interactions/publish|bird/brand-ips/[0-9a-f]{32}/nest-interactions)(?:[?].*)?$") { return 404; }
++            if ($request_uri !~ "^/test/admin/v1/(?:bird/shop/products(?:/[a-z0-9_-]{1,64}(?:/status)?)?|getInfo|getRouters|captchaImage|bird/brand-ips|bird/brand-ips/[0-9a-f]{32}|bird/brand-ips/[0-9a-f]{32}/nest-interactions|assets/[0-9a-f]{32}(?:/thumbnail)?|logout|bird/brand-ips/[0-9a-f]{32}/nest-interactions/publish|bird/brand-ips/[0-9a-f]{32}/nest-interactions)(?:[?].*)?$") { return 404; }
 @@ -283,0 +303,4 @@
 +            if ($nest_verb_path ~ "^GET:/test/admin/v1/(?:bird/shop/products(?:/[a-z0-9_-]{1,64})?)(?:[?].*)?$") { set $nest_allowed 1; }
 +            if ($nest_verb_path ~ "^POST:/test/admin/v1/(?:bird/shop/products)(?:[?].*)?$") { set $nest_allowed 1; }
-+            if ($nest_verb_path ~ "^PUT:/test/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64})(?:[?].*)?$") { set $nest_allowed 1; }
++            if ($nest_verb_path ~ "^PUT:/test/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64}(?:/status)?)(?:[?].*)?$") { set $nest_allowed 1; }
 +            if ($nest_verb_path ~ "^DELETE:/test/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64})(?:[?].*)?$") { set $nest_allowed 1; }
 @@ -335,0 +359,12 @@
 +            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products(?:/[a-z0-9_-]{1,64})?)(?:[?]|$)") {
@@ -36,7 +36,7 @@
 +            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products)(?:[?]|$)") {
 +                set $namespace_methods "${namespace_methods}:POST:";
 +            }
-+            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64})(?:[?]|$)") {
++            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64}(?:/status)?)(?:[?]|$)") {
 +                set $namespace_methods "${namespace_methods}:PUT:";
 +            }
 +            if ($request_uri ~ "^/admin/v1/(?:bird/shop/products/[a-z0-9_-]{1,64})(?:[?]|$)") {

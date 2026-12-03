@@ -33,6 +33,7 @@ public class ShopCatalogService {
     private static final Pattern ID = Pattern.compile("[a-z0-9_-]{1,64}");
     private static final Pattern CITY = Pattern.compile("[A-Za-z0-9_-]{1,32}");
     private static final Pattern IP_CODE = Pattern.compile("[A-Za-z0-9_-]{1,64}");
+    private static final Pattern BRAND_IP_ID = Pattern.compile("[a-f0-9]{32}");
     private static final Pattern IMAGE = Pattern.compile("/assets/[A-Za-z0-9][A-Za-z0-9_./-]*\\.(png|jpe?g|webp|avif)");
     private static final Set<String> PURCHASE_HOSTS = Set.of("e.tb.cn", "item.taobao.com", "detail.tmall.com");
     private static final Set<String> IMAGE_HOSTS = Set.of("assets.xinchengip.com", "bird.xinchengip.com", "api.xinchengip.com");
@@ -48,7 +49,8 @@ public class ShopCatalogService {
                           BigDecimal price, String coverImageUrl, String detailImageUrl,
                           String purchaseUrl, int sortOrder, ImageRect cartHotspot, ImageRect coverCrop, ImageRect detailCrop,
                           ImageRect closeHotspot, String description, Integer sales, Integer stock,
-                          BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode) {
+                          BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode,
+                          @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String brandIpId) {
         public Product {
             cityCode = cityCode == null ? "" : cityCode.toLowerCase(Locale.ROOT);
             badge = badge == null ? "" : badge;
@@ -73,7 +75,8 @@ public class ShopCatalogService {
                          BigDecimal price, String coverImageUrl, String detailImageUrl,
                          String purchaseUrl, Integer sortOrder, Boolean enabled, ImageRect cartHotspot, ImageRect coverCrop, ImageRect detailCrop,
                          ImageRect closeHotspot, String description, Integer sales, Integer stock,
-                         BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode) {}
+                         BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode,
+                         String brandIpId) {}
     record BannerConfig(String id, String imageUrl, String alt, Integer sortOrder, Boolean enabled) {}
     private record Snapshot(Map<String, ShopProductOverrides.Entry> products, List<Banner> banners) {}
 
@@ -132,6 +135,7 @@ public class ShopCatalogService {
                 text(p.spec(), 120, true, "规格尺寸");
                 galleryImages(p.galleryImages());
                 ipCode(p.ipCode());
+                require(p.brandIpId() == null || validBrandIpId(p.brandIpId()), "品牌 IP ID 格式不正确");
                 productImage(p.coverImageUrl()); productImage(p.detailImageUrl()); purchase(p.purchaseUrl());
             }
             for (BannerConfig b : config.banners()) {
@@ -159,7 +163,8 @@ public class ShopCatalogService {
                     seed != null && !configured.has("badge") ? seed.badge() : p.badge(),
                     seed != null && !configured.has("spec") ? seed.spec() : p.spec(),
                     seed != null && !configured.has("galleryImages") ? seed.galleryImages() : galleryImages(p.galleryImages()),
-                    seed != null && !configured.has("ipCode") ? seed.ipCode() : ipCode(p.ipCode()));
+                    seed != null && !configured.has("ipCode") ? seed.ipCode() : ipCode(p.ipCode()),
+                    seed != null && !configured.has("brandIpId") ? seed.brandIpId() : p.brandIpId());
                 initial.put(item.id(), new ShopProductOverrides.Entry(item, !Boolean.FALSE.equals(p.enabled()), false, 0));
             }
             var visibleBanners = config.banners().stream().filter(b -> !Boolean.FALSE.equals(b.enabled()))
@@ -202,6 +207,13 @@ public class ShopCatalogService {
         return result;
     }
 
+    // The caller holds the content_workspace row lock, also required by new bindings.
+    boolean hasExplicitBrandIpLink(String id) {
+        var result = new LinkedHashMap<>(baseline);
+        if (overrides != null) overrides.listForUpdate().forEach(entry -> result.put(entry.product().id(), entry));
+        return result.values().stream().anyMatch(entry -> !entry.deleted() && id.equals(entry.product().brandIpId()));
+    }
+
     Optional<ShopProductOverrides.Entry> entry(String id) {
         if (!validId(id)) return Optional.empty();
         return overrides == null ? Optional.ofNullable(baseline.get(id))
@@ -241,6 +253,7 @@ public class ShopCatalogService {
         }
     }
     static boolean validId(String value) { return value != null && ID.matcher(value).matches(); }
+    static boolean validBrandIpId(String value) { return value != null && BRAND_IP_ID.matcher(value).matches(); }
     static void require(boolean value, String message) { if (!value) throw new IllegalArgumentException(message); }
     private static int order(Integer value) { require(value == null || value >= 0, "sortOrder 不可为负数"); return value == null ? 0 : value; }
     static void text(String value, int max, boolean optional, String field) {

@@ -14,7 +14,7 @@ public class NestInteractionController {
     static final String BACKGROUNDS="/admin/v1/bird/brand-ips/{id}/background-candidates";
     @GetMapping(BACKGROUNDS) public Object backgrounds(@PathVariable String id){return service.adminBackgrounds(id);}
     @PutMapping(BACKGROUNDS) public Object backgrounds(@PathVariable String id,@RequestBody BackgroundDraft draft){return service.saveBackgrounds(id,draft.expectedVersion(),draft.imageIds());}
-    @GetMapping("/bird/v1/background-candidates/{id}") public Object previewBackgrounds(@PathVariable String id){return service.backgrounds(id);}
+    @GetMapping("/bird/v1/background-candidates/{id}") public Object previewBackgrounds(@PathVariable String id){return service.previewBackgrounds(id);}
     @GetMapping(ADMIN) public Object draft(@PathVariable String id){return service.draft(id);}
     @PutMapping(ADMIN) public Object save(@PathVariable String id,@RequestBody Draft draft){return service.save(id,draft.expectedVersion(),draft.actions());}
     @PostMapping(ADMIN+"/publish") public Object publish(@PathVariable String id,@RequestBody Publish command){return service.publish(id,command.expectedVersion());}

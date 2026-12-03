@@ -18,9 +18,10 @@ class AdminShopController {
 
     @GetMapping
     AdminShopService.Page list(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "") String city,
-                               @RequestParam(defaultValue = "") String status, @RequestParam(defaultValue = "1") int page,
+                               @RequestParam(defaultValue = "") String status, @RequestParam(defaultValue = "") String brandIpId,
+                               @RequestParam(defaultValue = "") String ipCode, @RequestParam(defaultValue = "1") int page,
                                @RequestParam(defaultValue = "20") int pageSize) {
-        return service.list(q, city, status, page, pageSize);
+        return service.list(q, city, status, brandIpId, ipCode, page, pageSize);
     }
 
     @GetMapping("/{id}")
@@ -35,6 +36,11 @@ class AdminShopController {
     @PutMapping("/{id}")
     AdminShopService.Item update(@PathVariable String id, @RequestBody AdminShopService.Write command) {
         return service.update(id, command);
+    }
+
+    @PutMapping("/{id}/status")
+    AdminShopService.Item status(@PathVariable String id, @RequestBody AdminShopService.Status command) {
+        return service.status(id, command);
     }
 
     @DeleteMapping("/{id}")
