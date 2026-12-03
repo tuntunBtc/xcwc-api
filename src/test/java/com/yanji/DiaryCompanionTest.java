@@ -44,6 +44,7 @@ class DiaryCompanionTest {
     @Autowired DiaryCompanionService companions;
     @Autowired CharacterDiaryService diaries;
     @Autowired DiaryPlanService plans;
+    @Autowired CloudPetService pets;
     @Autowired JdbcTemplate db;
     @Autowired MockMvc mvc;
     @MockitoBean Clock clock;
@@ -102,6 +103,25 @@ class DiaryCompanionTest {
             """, Integer.class, owner, role, pet);
     }
 
+    @Test void discoveryPinsAnImportedBindingOnlyOnce() {
+        String bird = bird();
+        String pet = adopt(auth, bird, START);
+        // Simulate a binding and mapping imported by a legacy client after the migration.
+        db.update("UPDATE bird_binding SET diary_character_id=NULL WHERE id=?", pet);
+        db.update("UPDATE content_entity SET character_id='legacy_slug' WHERE bird_id=?", bird);
+        companions.discover();
+        assertThat(db.queryForObject("SELECT diary_character_id FROM bird_binding WHERE id=?", String.class, pet)).isNull();
+
+        db.update("UPDATE content_entity SET character_id=? WHERE bird_id=?", ROLE, bird);
+        companions.discover();
+        db.update("UPDATE content_entity SET character_id=? WHERE bird_id=?", OTHER, bird);
+        now = START.plus(CYCLE);
+        schedule.tick();
+        assertThat(db.queryForObject("SELECT diary_character_id FROM bird_binding WHERE id=?", String.class, pet)).isEqualTo(ROLE);
+        assertThat(messageCount(user, ROLE, pet)).isOne();
+        assertThat(messageCount(user, OTHER, pet)).isZero();
+    }
+
     @Test void unopenedAdoptedBookWaitsTwelveHoursAndSendsAgainAfterAnotherCycle() throws Exception {
         String pet = adopt(auth, bird(), START.minus(Duration.ofDays(45)));
         String path = "/bird/v1/me/character-diaries/" + ROLE;
@@ -150,7 +170,7 @@ class DiaryCompanionTest {
         assertThat(diaries.calendar(auth, ROLE, pet, date().minusDays(1), date()).unreadCount()).isEqualTo(1);
     }
 
-    @Test void recoveryDeliversOneAndRevokedEligibilityIsRecheckedBeforeWriting() {
+    @Test void delayedCycleRechecksOwnershipAndKeepsAdoptedBooksAfterCatalogChanges() {
         String active = adopt(auth, bird(), START);
         String unbound = adopt(auth, bird(), START);
         String disabledBird = bird(), disabledPet = adopt(auth, disabledBird, START);
@@ -166,8 +186,12 @@ class DiaryCompanionTest {
         staleWork.forEach(companions::deliver);
         schedule.tick();
         assertThat(messageCount(user, ROLE, active)).isEqualTo(1);
-        for (String retired : List.of(unbound, disabledPet, changedPet))
-            assertThat(messageCount(user, ROLE, retired)).isZero();
+        assertThat(messageCount(user, ROLE, unbound)).isZero();
+        assertThatThrownBy(() -> diaries.day(auth, ROLE, unbound, date())).hasMessage("PET_NOT_FOUND");
+        for (String retained : List.of(disabledPet, changedPet)) {
+            assertThat(messageCount(user, ROLE, retained)).isOne();
+            assertThat(diaries.day(auth, ROLE, retained, date()).unreadCount()).isOne();
+        }
         assertThat(diaries.day(auth, ROLE, active, date()).ownerMessages().getFirst().createdAt()).isEqualTo(now);
         now = now.plus(CYCLE).minusSeconds(1);
         schedule.tick();
@@ -177,11 +201,50 @@ class DiaryCompanionTest {
         assertThat(messageCount(user, ROLE, active)).isEqualTo(2);
     }
 
+    @Test void remappedPetKeepsItsHistoryPendingPlansAndDeliveryClock() throws Exception {
+        String entity = bird();
+        String pet = adopt(auth, entity, START);
+        String neighbor = newAccount();
+        pets.initializeAccount(auth);
+        schedule.tick();
+        LocalDate firstDate = date();
+        diaries.save(auth, ROLE, pet, firstDate, new CharacterDiaryService.Input(
+                "owner_text", users.randomKey(16), "明天一起去花市", null, 0L, true));
+        now = START.plus(CYCLE);
+        schedule.tick();
+        String letter = diaries.day(auth, ROLE, pet, firstDate).ownerMessages().getFirst().id();
+
+        db.update("UPDATE content_entity SET character_id=? WHERE bird_id=?", OTHER, entity);
+        mvc.perform(get("/bird/v1/me/pets/" + pet).header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pet.characterId").value(OTHER))
+                .andExpect(jsonPath("$.pet.diaryCharacterId").value(ROLE));
+        assertThat(plans.pending(auth, OTHER, pet)).singleElement()
+                .satisfies(plan -> assertThat(plan.ownerText()).isEqualTo("明天一起去花市"));
+        var changed = diaries.save(auth, OTHER, pet, firstDate, new CharacterDiaryService.Input(
+                "owner_text", users.randomKey(16), "改成后天去花市", null, 1L, true));
+        assertThat(changed.ownerRevision()).isEqualTo(2);
+        diaries.markRead(auth, OTHER, pet, firstDate, letter);
+        var original = diaries.day(auth, ROLE, pet, firstDate);
+        assertThat(original.ownerText()).isEqualTo("改成后天去花市");
+        assertThat(original.unreadCount()).isZero();
+        assertThatThrownBy(() -> diaries.day(neighbor, OTHER, pet, firstDate)).hasMessage("PET_NOT_FOUND");
+        assertThatThrownBy(() -> diaries.day(auth, "ffffffffffffffffffffffffffffffff", pet, firstDate))
+                .hasMessage("PET_NOT_FOUND");
+
+        now = START.plus(CYCLE.multipliedBy(2));
+        schedule.tick();
+        schedule.tick();
+        assertThat(messageCount(user, ROLE, pet)).isEqualTo(2);
+        assertThat(messageCount(user, OTHER, pet)).isZero();
+        assertThat(diaries.day(auth, OTHER, pet, date()).unreadCount()).isOne();
+        assertThat(diaries.calendar(auth, ROLE, pet, firstDate, date()).unreadCount()).isOne();
+    }
+
     @Test void accountsBirdInstancesAndUnadoptedRolesHaveSeparateDeliveryClocks() throws Exception {
         String otherAuth = newAccount(), otherUser = users.userId(otherAuth);
         String sharedBird = bird();
         // Open both unadopted roles first. Adopting one role should suppress only its duplicate virtual delivery.
-        Instant start = Instant.now().minus(Duration.ofHours(3));
+        Instant start = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).minus(Duration.ofHours(3));
         now = start;
         schedule.tick();
         String path = "/bird/v1/me/character-diaries/";

@@ -23,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class PetDiaryService {
     static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
     private static final String BINDING = """
-        SELECT bb.user_id, bb.hatched_at, b.active FROM bird_binding bb JOIN bird b ON b.id = bb.bird_id
+        SELECT bb.user_id, bb.hatched_at FROM bird_binding bb
         WHERE bb.id = ?
         """;
 
@@ -45,7 +45,7 @@ public class PetDiaryService {
     public record Calendar(LocalDate today, List<DaySummary> days) {}
     public record LetterInput(String requestId, String text) {}
 
-    private record Binding(String owner, LocalDate hatched, boolean active) {}
+    private record Binding(String owner, LocalDate hatched) {}
     private record Daily(LocalDate date, String mood, String title, String text) {}
     private record DatedActivity(LocalDate date, Activity value) {}
     private record DatedLetter(LocalDate date, String text) {}
@@ -179,7 +179,6 @@ public class PetDiaryService {
         return jdbc.queryForList("""
             SELECT bb.id FROM bird_binding bb
             JOIN app_user u ON u.id = bb.user_id AND u.cloud_pet_enabled = TRUE
-            JOIN bird b ON b.id = bb.bird_id AND b.active = TRUE
             JOIN pet_state p ON p.binding_id = bb.id
             WHERE bb.hatched_at < ?
               AND NOT EXISTS (SELECT 1 FROM pet_diary_day d WHERE d.binding_id = bb.id AND d.diary_date = ?)
@@ -205,12 +204,9 @@ public class PetDiaryService {
         String sql = BINDING + (owner == null ? "" : " AND bb.user_id = ?") + (lock ? " FOR UPDATE" : "");
         Object[] arguments = owner == null ? new Object[]{petId} : new Object[]{petId, owner};
         List<Binding> rows = jdbc.query(sql, (result, index) -> new Binding(result.getString("user_id"),
-            result.getTimestamp("hatched_at").toInstant().atZone(BUSINESS_ZONE).toLocalDate(),
-            result.getBoolean("active")), arguments);
+            result.getTimestamp("hatched_at").toInstant().atZone(BUSINESS_ZONE).toLocalDate()), arguments);
         if (rows.isEmpty()) throw missingPet();
-        Binding binding = rows.getFirst();
-        if (!binding.active()) throw failure(HttpStatus.GONE, "BIRD_INACTIVE", "这只小鸟已停用");
-        return binding;
+        return rows.getFirst();
     }
 
     private void ensurePage(String petId, Binding binding, LocalDate date, Instant now) {

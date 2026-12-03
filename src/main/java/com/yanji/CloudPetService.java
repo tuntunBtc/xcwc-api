@@ -119,6 +119,7 @@ public class CloudPetService {
         v.put("petId",pet);v.put("birdId",b.get("bird_id"));v.put("birdCode",b.get("bird_code"));v.put("nickname",b.get("nickname"));
         var characters=jdbc.queryForList("SELECT character_id FROM content_entity WHERE bird_id=?",String.class,b.get("bird_id"));
         v.put("characterId",characters.isEmpty()?null:characters.getFirst());
+        v.put("diaryCharacterId",b.get("diary_character_id"));
         v.put("contentVersion",jdbc.queryForObject("SELECT published_id FROM content_workspace WHERE id=1",String.class));
         v.put("active",b.get("active"));v.put("version",Long.toString(s.version));v.put("ruleVersion","normal-v1");
         v.put("serverTime",at);v.put("businessDate",at.atZone(ZONE).toLocalDate());

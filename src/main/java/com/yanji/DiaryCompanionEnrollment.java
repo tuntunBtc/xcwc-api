@@ -10,10 +10,6 @@ import org.springframework.stereotype.Component;
 @Component
 class DiaryCompanionEnrollment {
     static final Duration INTERVAL = Duration.ofHours(12);
-    static final String BINDINGS = """
-        FROM bird_binding bb JOIN bird b ON b.id=bb.bird_id AND b.active=TRUE
-        JOIN content_entity e ON e.bird_id=bb.bird_id
-        """;
     private final JdbcTemplate db;
     private final Clock clock;
 
@@ -44,13 +40,12 @@ class DiaryCompanionEnrollment {
         enroll(book, start, enabled);
     }
 
-    boolean hasActiveBinding(DiaryBook role) {
-        return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 " + BINDINGS +
-                " WHERE bb.user_id=? AND e.character_id=?)", Boolean.class, role.user(), role.character()));
+    boolean hasDiaryBinding(DiaryBook role) {
+        return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM bird_binding WHERE user_id=? AND diary_character_id=?)", Boolean.class, role.user(), role.character()));
     }
 
     void enrollRole(DiaryBook book, Instant start, Instant enabled) {
-        if (!hasActiveBinding(book)) enroll(book, start, enabled);
+        if (!hasDiaryBinding(book)) enroll(book, start, enabled);
     }
 
     private void enroll(DiaryBook book, Instant start, Instant enabled) {

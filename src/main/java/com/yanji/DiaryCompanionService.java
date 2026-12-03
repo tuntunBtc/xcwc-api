@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 class DiaryCompanionService {
     private static final int BATCH = 200;
     private record Cursor(Timestamp enabledAt, String binding, long entry) {}
-    private record Binding(DiaryBook book, Instant hatched, boolean enrolled) {}
+    private record Binding(DiaryBook book, Instant hatched, boolean enrolled, String mappedRole) {}
     private record Activity(long sequence, DiaryBook book, String kind, Instant created) {}
     private final JdbcTemplate db;
     private final RegistrationService users;
@@ -36,18 +36,31 @@ class DiaryCompanionService {
             SELECT enabled_at,binding_cursor,entry_cursor FROM character_diary_companion_state WHERE id=1 FOR UPDATE
             """, (r,n) -> new Cursor(r.getTimestamp(1), r.getString(2), r.getLong(3)));
         Instant enabled = cursor.enabledAt() == null ? clock.instant() : cursor.enabledAt().toInstant();
-        // Bindings can receive an IP mapping after adoption. Cycle through the primary key
-        // in bounded slices. Diary entry sequence numbers only move forward.
+        // First-time IP mapping can establish the diary identity after adoption.
+        // Revisit bindings in bounded slices; diary entry sequence numbers move forward.
         var bindings = db.query("""
-            SELECT bb.user_id,e.character_id,bb.id,bb.hatched_at,c.next_due_at
-            FROM bird_binding bb JOIN bird b ON b.id=bb.bird_id
-            LEFT JOIN content_entity e ON e.bird_id=b.id AND b.active=TRUE
-            LEFT JOIN character_diary_companion c ON c.user_id=bb.user_id AND c.character_id=e.character_id AND c.pet_id=bb.id
+            SELECT bb.user_id,bb.diary_character_id,bb.id,bb.hatched_at,c.next_due_at,m.character_id
+            FROM bird_binding bb
+            LEFT JOIN content_entity m ON m.bird_id=bb.bird_id AND bb.diary_character_id IS NULL
+            LEFT JOIN character_diary_companion c ON c.user_id=bb.user_id AND c.character_id=bb.diary_character_id AND c.pet_id=bb.id
             WHERE bb.id>? ORDER BY bb.id LIMIT ?
             """, (r,n) -> new Binding(new DiaryBook(r.getString(1), r.getString(2), r.getString(3)),
-                r.getTimestamp(4).toInstant(), r.getTimestamp(5) != null), cursor.binding(), BATCH);
+                r.getTimestamp(4).toInstant(), r.getTimestamp(5) != null, r.getString(6)), cursor.binding(), BATCH);
         for (var row : bindings) {
-            if (!row.enrolled() && DiaryBooks.id(row.book().character())) enrollment.enrollPet(row.book(), row.hatched(), enabled);
+            if (row.enrolled()) continue;
+            var book = row.book();
+            if (book.character() == null && DiaryBooks.id(row.mappedRole())) {
+                // A legacy writer may have created a binding after the migration.
+                // Recheck the current catalog mapping and pin only an unassigned book.
+                int pinned = db.update("""
+                    UPDATE bird_binding SET diary_character_id=?
+                    WHERE id=? AND user_id=? AND diary_character_id IS NULL AND EXISTS (
+                        SELECT 1 FROM content_entity m WHERE m.bird_id=bird_binding.bird_id AND m.character_id=?)
+                    """, row.mappedRole(), book.pet(), book.user(), row.mappedRole());
+                if (pinned == 0) continue;
+                book = new DiaryBook(book.user(), row.mappedRole(), book.pet());
+            }
+            if (DiaryBooks.id(book.character())) enrollment.enrollPet(book, row.hatched(), enabled);
         }
         var activities = db.query("""
             SELECT sequence_no,user_id,character_id,pet_id,kind,created_at FROM character_diary_entry
@@ -91,6 +104,16 @@ class DiaryCompanionService {
             return false;
         }
         Instant dueAt = slots.getFirst().toInstant();
+        byte[] key = deliveryKey(book, dueAt);
+        var existing = db.queryForList("SELECT created_at FROM character_diary_entry WHERE " + DiaryBook.MATCH +
+                " AND request_id=?", Timestamp.class, book.user(), book.character(), book.pet(), key);
+        if (!existing.isEmpty()) {
+            Timestamp sent = existing.getFirst();
+            db.update("UPDATE character_diary_companion SET next_due_at=?,last_sent_at=?,retry_after=NULL WHERE " + DiaryBook.MATCH,
+                    Timestamp.from(sent.toInstant().plus(DiaryCompanionEnrollment.INTERVAL)), sent,
+                    book.user(), book.character(), book.pet());
+            return false;
+        }
         var localTime = now.atZone(PetDiaryService.BUSINESS_ZONE).toLocalDateTime();
         boolean hasWriting = Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM character_diary_entry WHERE " +
                         DiaryBook.MATCH + " AND kind IN ('owner_text','letter') AND created_at BETWEEN ? AND ? AND LENGTH(TRIM(body))>0)",
@@ -99,16 +122,15 @@ class DiaryCompanionService {
         db.update("""
             INSERT INTO character_diary_entry(id,user_id,character_id,pet_id,diary_date,request_id,kind,body,created_at)
             VALUES(?,?,?,?,?,?,'owner_message',?,?)
-            """, users.randomKey(16), book.user(), book.character(), book.pet(), localTime.toLocalDate(), deliveryKey(book,dueAt), body, at);
+            """, users.randomKey(16), book.user(), book.character(), book.pet(), localTime.toLocalDate(), key, body, at);
         db.update("UPDATE character_diary_companion SET next_due_at=?,last_sent_at=?,retry_after=NULL WHERE " + DiaryBook.MATCH,
                 Timestamp.from(now.plus(DiaryCompanionEnrollment.INTERVAL)), at, book.user(), book.character(), book.pet());
         return true;
     }
 
     private boolean eligible(DiaryBook book) {
-        if (book.pet().isEmpty()) return !enrollment.hasActiveBinding(book);
-        return !db.queryForList("SELECT bb.id " + DiaryCompanionEnrollment.BINDINGS +
-                " WHERE bb.user_id=? AND e.character_id=? AND bb.id=? FOR UPDATE",
+        if (book.pet().isEmpty()) return !enrollment.hasDiaryBinding(book);
+        return !db.queryForList("SELECT id FROM bird_binding WHERE user_id=? AND diary_character_id=? AND id=? FOR UPDATE",
                 String.class, book.user(), book.character(), book.pet()).isEmpty();
     }
 

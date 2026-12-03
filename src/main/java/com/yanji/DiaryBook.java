@@ -37,11 +37,16 @@ class DiaryBooks {
         if (!id(character)) throw fail(HttpStatus.BAD_REQUEST, "INVALID_CHARACTER_ID");
         if (pet != null) {
             if (!id(pet)) throw fail(HttpStatus.BAD_REQUEST, "INVALID_PET_ID");
-            Integer count = db.queryForObject("""
-                SELECT COUNT(*) FROM bird_binding bb JOIN content_entity e ON e.bird_id=bb.bird_id
-                WHERE bb.id=? AND bb.user_id=? AND e.character_id=?
-                """, Integer.class, pet, user, character);
-            if (count == 0) throw fail(HttpStatus.NOT_FOUND, "PET_NOT_FOUND");
+            // Older clients send the current catalog role. Resolve that alias only for
+            // its verified owner and binding, and always read/write the pinned role.
+            var roles = db.queryForList("""
+                SELECT bb.diary_character_id FROM bird_binding bb
+                LEFT JOIN content_entity e ON e.bird_id=bb.bird_id
+                WHERE bb.id=? AND bb.user_id=? AND bb.diary_character_id IS NOT NULL
+                  AND (bb.diary_character_id=? OR e.character_id=?)
+                """, String.class, pet, user, character, character);
+            if (roles.isEmpty()) throw fail(HttpStatus.NOT_FOUND, "PET_NOT_FOUND");
+            return new DiaryBook(user, roles.getFirst(), pet);
         } else if (BrandIpContent.character(content.published(), character) == null &&
             !Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM character_diary_entry WHERE " +
                 DiaryBook.MATCH + ")", Boolean.class, user, character, ""))) {

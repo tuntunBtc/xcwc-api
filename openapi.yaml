@@ -35,8 +35,6 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
-        '410':
-          $ref: '#/components/responses/Error'
   /bird/v1/me/pets/{petId}/diary/today:
     parameters:
     - $ref: '#/components/parameters/DiaryPetId'
@@ -58,8 +56,6 @@ paths:
         '401':
           $ref: '#/components/responses/Error'
         '404':
-          $ref: '#/components/responses/Error'
-        '410':
           $ref: '#/components/responses/Error'
   /bird/v1/me/pets/{petId}/diary/{date}:
     parameters:
@@ -107,7 +103,7 @@ paths:
   /bird/v1/me/character-diaries/{characterId}:
     parameters:
     - &diaryCharacter {name: characterId, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
-    - &diaryPet {name: petId, in: query, required: false, description: 领养绑定 ID。提供时验证本账号及角色归属，省略时仅访问独立的免领养角色本。, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+    - &diaryPet {name: petId, in: query, required: false, description: 领养绑定 ID。校验账号归属后读取该绑定原有的私人手账；后台停用、移除或更换素材映射后仍可读写。省略时访问角色手账。, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
     get:
       operationId: getCharacterDiaryCalendar
       tags: [小鸟日记]
@@ -4887,8 +4883,13 @@ components:
               nullable: true
         supplyClaimed:
           type: boolean
+        diaryCharacterId:
+          description: 该领养关系的私人手账角色。小窝查未读和打开手账时配合 petId 使用。未关联过角色时为空。
+          type: string
+          pattern: ^[0-9a-f]{32}$
+          nullable: true
         characterId:
-          description: 实体映射到的稳定角色 ID。旧实体未映射时为 null，历史回执可缺省。客户端此时使用本地素材。
+          description: 实体当前素材映射的角色 ID。旧实体未映射时为 null，历史回执可缺省。客户端此时使用本地素材。
           type: string
           pattern: ^[A-Za-z0-9_-]{1,32}$
           nullable: true

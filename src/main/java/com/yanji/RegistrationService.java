@@ -223,9 +223,10 @@ public class RegistrationService {
             }catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalStateException(e);}
         }
         Instant now=Instant.now();String id=randomKey(16);
-        jdbc.update("INSERT INTO bird_binding(id,user_id,bird_id,nickname,adoption_name,request_id,created_at,hatched_at) VALUES(?,?,?,?,?,?,?,?)",
-            id,user,birdId,nickname,nickname,requestId,Timestamp.from(now),Timestamp.from(now));
-        if (!roles.isEmpty() && DiaryBooks.id(roles.getFirst())) companions.adopted(user, roles.getFirst(), id);
+        String diaryCharacter = !roles.isEmpty() && DiaryBooks.id(roles.getFirst()) ? roles.getFirst() : null;
+        jdbc.update("INSERT INTO bird_binding(id,user_id,bird_id,nickname,adoption_name,request_id,created_at,hatched_at,diary_character_id) VALUES(?,?,?,?,?,?,?,?,?)",
+            id,user,birdId,nickname,nickname,requestId,Timestamp.from(now),Timestamp.from(now),diaryCharacter);
+        if (diaryCharacter != null) companions.adopted(user, diaryCharacter, id);
         if(!jdbc.queryForObject("SELECT initial_reward_received FROM app_user WHERE id=? FOR UPDATE",Boolean.class,user)) {
             points.getObject().welcome(user,id);
             jdbc.update("UPDATE app_user SET initial_reward_received=TRUE WHERE id=?",user);

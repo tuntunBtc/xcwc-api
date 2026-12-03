@@ -143,7 +143,7 @@ class PetDiaryTest {
     }
 
     @Test
-    void rejectsInvalidInputsAndInactiveBirds() throws Exception {
+    void rejectsInvalidInputs() throws Exception {
         var date = diaries.ensureToday(authorization, pet).date();
         mvc.perform(get(resource() + "/" + date)).andExpect(status().isUnauthorized());
         mvc.perform(get(resource()).header("Authorization", authorization)
@@ -154,9 +154,24 @@ class PetDiaryTest {
         mvc.perform(post(resource() + "/" + date + "/letters").header("Authorization", authorization)
             .contentType("application/json").content(json.writeValueAsString(Map.of("requestId", id(), "text", "鸟".repeat(501)))))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_DIARY_TEXT"));
+    }
+
+    @Test
+    void disablingTheCatalogBirdPreservesTheOwnersDiaryAndScheduledPages() throws Exception {
+        var oldDay = diaries.ensureToday(authorization, pet);
         jdbc.update("UPDATE bird SET active = FALSE WHERE id = ?", bird);
+        now = now.plusSeconds(2);
+        var today = diaries.today();
+        assertThat(diaries.petsMissingDiary(today, 100)).contains(pet);
+        diaries.generateForSystem(pet, today);
         mvc.perform(post(resource() + "/today").header("Authorization", authorization))
-            .andExpect(status().isGone()).andExpect(jsonPath("$.code").value("BIRD_INACTIVE"));
+            .andExpect(status().isOk()).andExpect(jsonPath("$.date").value(today.toString()));
+        assertThat(diaries.day(authorization, pet, oldDay.date()).text()).isEqualTo(oldDay.text());
+        var message = diaries.leaveLetter(authorization, pet, oldDay.date(), new PetDiaryService.LetterInput(id(), "还记得昨天吗？"));
+        assertThat(message.unreadCount()).isOne();
+        assertThat(diaries.markRead(authorization, pet, oldDay.date(), message.letters().getFirst().id()).unreadCount()).isZero();
+        mvc.perform(get(resource() + "/" + today).header("Authorization", newAccount()))
+            .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("PET_NOT_FOUND"));
     }
 
     private String newAccount() {
