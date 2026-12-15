@@ -42,7 +42,7 @@
       <el-form-item label="IP 名称" required><el-input v-model="form.name" maxlength="60" show-word-limit/></el-form-item>
       <el-form-item label="所属城市"><el-select v-model="form.city" filterable allow-create default-first-option clearable placeholder="选择或输入归属城市" style="width:100%"><el-option v-for="city in cities" :key="city" :label="city" :value="city"/></el-select><small>统一保存城市名称；不改变实体编码和旅行目的地。</small></el-form-item>
       <el-form-item label="IP CODE（发布后固定）">
-        <el-input v-model="form.code" :readonly="!!form.id&&form.status!=='new'" maxlength="32" placeholder="如 HANGZHOU-GUIHUA"/>
+        <el-input v-model="form.code" :readonly="!!form.id&&form.status!=='new'" maxlength="32" placeholder="如 ZJ-HZ-GUIHUA"/>
         <small>关联已有实体时请沿用其 IP 编码。创建新 IP 时可留空自动生成，手填建议使用大写城市拼音和 IP 拼音，以连字符分隔。</small>
       </el-form-item>
       <el-form-item label="简介（选填）"><el-input v-model="form.description" type="textarea" maxlength="500" show-word-limit/></el-form-item>

@@ -499,7 +499,7 @@ function validate(product){
   if(!product.cityCode) return '请选择所属城市。'
   if(!Number.isFinite(product.price)||product.price<=0) return '请填写大于 0 的金额。'
   if(product.originalPrice!=null&&(!Number.isFinite(product.originalPrice)||product.originalPrice<=0)) return '划线原价须大于 0。'
-  if(product.ipCode&&!/^[A-Za-z0-9_-]{1,64}$/.test(product.ipCode)) return 'IP CODE 须为 1–64 位字母、数字、下划线或横线（如 HANGZHOU-GUIHUA）。'
+  if(product.ipCode&&!/^[A-Za-z0-9_-]{1,64}$/.test(product.ipCode)) return 'IP CODE 须为 1–64 位字母、数字、下划线或横线（如 ZJ-HZ-GUIHUA）。'
   if(!Number.isInteger(product.sortOrder)||product.sortOrder<0) return '排序须为非负整数。'
   if(!imageSrc(product.coverImageUrl)||!imageSrc(product.detailImageUrl)) return '请上传封面图和详情图，或填写项目素材地址。'
   if(product.galleryImages.length>galleryLimit) return '轮播图最多配置 '+galleryLimit+' 张。'

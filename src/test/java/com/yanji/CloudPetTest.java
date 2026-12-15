@@ -71,7 +71,9 @@ class CloudPetTest {
         assertThat(pet(again)).isEqualTo(pet);assertThat(pv(again).get("nickname")).isEqualTo("Bird");
         assertThat(pets.inventoryHistory(auth,pet,Long.MAX_VALUE)).hasSize(1);
         String other="Bearer "+users.register("c_"+users.randomKey(8),"password-fixture-123").token();
-        var otherPet=pets.adopt(other,new CloudPetService.Adoption(key(),bird,"Other"));assertThat(pet(otherPet)).isNotEqualTo(pet);
+        assertThatThrownBy(()->pets.adopt(other,new CloudPetService.Adoption(key(),bird,"Other")))
+            .isInstanceOf(RegistrationService.Failure.class).extracting("code").isEqualTo("BIRD_ALREADY_ADOPTED");
+        var otherPet=pets.adopt(other,new CloudPetService.Adoption(key(),users.provision().id(),"Other"));assertThat(pet(otherPet)).isNotEqualTo(pet);
         assertThatThrownBy(()->pets.detail(other,pet)).isInstanceOf(RegistrationService.Failure.class);
         assertThat(points.wallet(auth).balance()).isEqualTo(5);
     }
@@ -176,8 +178,8 @@ class CloudPetTest {
         String another = pet(pets.adopt(auth,new CloudPetService.Adoption(key(),users.provision().id(),"New")));
         assertThat(spark(pets.detail(secondDevice,another)).level()).isZero();
         String otherOwner = "Bearer " + users.register("c_"+users.randomKey(8),"password-fixture-123").token();
-        String sameBird = pet(pets.adopt(otherOwner,new CloudPetService.Adoption(key(),bird,"New")));
-        assertThat(spark(pets.detail(otherOwner,sameBird)).level()).isZero();
+        String otherBird = pet(pets.adopt(otherOwner,new CloudPetService.Adoption(key(),users.provision().id(),"New")));
+        assertThat(spark(pets.detail(otherOwner,otherBird)).level()).isZero();
         assertThatThrownBy(()->pets.detail(otherOwner,pet)).isInstanceOf(RegistrationService.Failure.class);
     }
 

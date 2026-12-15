@@ -41,7 +41,7 @@ class DiaryCompanionEnrollment {
     }
 
     boolean hasDiaryBinding(DiaryBook role) {
-        return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM bird_binding WHERE user_id=? AND diary_character_id=?)", Boolean.class, role.user(), role.character()));
+        return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM bird_binding WHERE user_id=? AND diary_character_id=? AND released_at IS NULL)", Boolean.class, role.user(), role.character()));
     }
 
     void enrollRole(DiaryBook book, Instant start, Instant enabled) {

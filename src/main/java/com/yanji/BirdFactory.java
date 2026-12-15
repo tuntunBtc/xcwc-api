@@ -21,7 +21,7 @@ public class BirdFactory {
         this.jdbc=jdbc; this.registration=registration; this.snowflake=snowflake; this.storage=new TransactionTemplate(manager);
     }
     public void validate(Spec spec) {
-        if (spec == null || spec.city() == null || !spec.city().matches("[A-Z]{2}") ||
+        if (spec == null || spec.city() == null || !spec.city().matches("(?:[A-Z]{2}-)?[A-Z]{2,3}") ||
             spec.ip() == null || !spec.ip().matches("[A-Z][A-Z0-9]{1,7}") ||
             spec.skinId() == null || !spec.skinId().matches("[a-z0-9_]{1,32}") ||
             spec.skinName() == null || spec.skinName().isBlank() || spec.skinName().length() > 48 ||

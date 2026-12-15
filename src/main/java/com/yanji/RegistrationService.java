@@ -162,9 +162,13 @@ public class RegistrationService {
         return publicBird(birds.getFirst());
     }
 
+    private boolean hasActiveOwner(String birdId) {
+        return !jdbc.queryForList("SELECT id FROM bird_binding WHERE active_bird_id=?", String.class, birdId).isEmpty();
+    }
+
     private Bird publicBird(BirdRow bird) {
         requireActive(bird);
-        return new Bird(bird.id(), bird.typeId(), bird.birdCode() == null ? "燕叽" : bird.typeName(), false, null, bird.imagePath(), bird.cityCode(), bird.cityName(), bird.typeName(), bird.skinId(), bird.skinName(), bird.batchNo(), bird.birdCode(), bird.ipCode(), bird.codeCity(), bird.imagePath(), bird.active());
+        return new Bird(bird.id(), bird.typeId(), bird.birdCode() == null ? "燕叽" : bird.typeName(), hasActiveOwner(bird.id()), null, bird.imagePath(), bird.cityCode(), bird.cityName(), bird.typeName(), bird.skinId(), bird.skinName(), bird.batchNo(), bird.birdCode(), bird.ipCode(), bird.codeCity(), bird.imagePath(), bird.active());
     }
 
     private void requireActive(BirdRow bird) {
@@ -184,14 +188,21 @@ public class RegistrationService {
             b.cityCode(),b.cityName(),b.typeName(),b.skinId(),b.skinName(),b.batchNo(),b.birdCode(),b.ipCode(),b.codeCity(),b.imagePath(),b.active());
     }
     public List<Bird> mine(String authorization) {
-        return jdbc.query("SELECT b.*,bb.nickname AS binding_name,bb.created_at AS binding_at FROM bird_binding bb JOIN bird b ON b.id=bb.bird_id WHERE bb.user_id=? ORDER BY bb.created_at DESC,b.id",this::bindingBird,userId(authorization));
+        return jdbc.query("SELECT b.*,bb.nickname AS binding_name,bb.created_at AS binding_at FROM bird_binding bb JOIN bird b ON b.id=bb.bird_id WHERE bb.user_id=? AND bb.released_at IS NULL ORDER BY bb.created_at DESC,b.id",this::bindingBird,userId(authorization));
     }
-    public record Binding(String birdId, boolean bound, String bindingId, String nickname, String eggId, String eggStatus, Instant hatchedAt) {}
+    public record Binding(String birdId, boolean bound, String bindingId, String nickname, String eggId, String eggStatus, Instant hatchedAt, boolean adoptedByOther, String ownershipId) {
+        public Binding(String birdId, boolean bound, String bindingId, String nickname, String eggId, String eggStatus, Instant hatchedAt) {
+            this(birdId, bound, bindingId, nickname, eggId, eggStatus, hatchedAt, false, null);
+        }
+    }
+    public record ReleaseResult(String bindingId, String birdId, boolean released, Instant releasedAt, boolean replayed) {}
     public Binding binding(String auth,String birdId) { return bindingFor(userId(auth),birdId); }
     private Binding bindingFor(String user,String birdId) {
-        var rows=jdbc.query("SELECT * FROM bird_binding WHERE user_id=? AND bird_id=? FOR UPDATE",(r,n)->
-            new Binding(birdId,true,r.getString("id"),r.getString("nickname"),r.getString("id"),"HATCHED",r.getTimestamp("hatched_at").toInstant()),user,birdId);
-        return rows.isEmpty()?new Binding(birdId,false,null,null,null,null,null):rows.getFirst();
+        var rows=jdbc.query("SELECT bb.*,h.id AS ownership_id FROM bird_binding bb JOIN bird_binding_history h ON h.binding_id=bb.id AND h.released_at IS NULL WHERE bb.user_id=? AND bb.bird_id=? AND bb.released_at IS NULL FOR UPDATE",(r,n)->
+            new Binding(birdId,true,r.getString("id"),r.getString("nickname"),r.getString("id"),"HATCHED",r.getTimestamp("hatched_at").toInstant(),false,r.getString("ownership_id")),user,birdId);
+        if (!rows.isEmpty()) return rows.getFirst();
+        boolean takenByOther = !jdbc.queryForList("SELECT id FROM bird_binding WHERE active_bird_id=?", String.class, birdId).isEmpty();
+        return new Binding(birdId,false,null,null,null,null,null,takenByOther,null);
     }
     public record CurrentSession(String userId,String username,Instant expiresAt) {}
     public CurrentSession session(String auth) {
@@ -207,14 +218,25 @@ public class RegistrationService {
         if(name==null)throw failure(HttpStatus.BAD_REQUEST,"INVALID_NAME","请输入 1～6 个字的昵称");
         String nickname=name.strip();int length=nickname.codePointCount(0,nickname.length());
         if(length<1||length>6||nickname.codePoints().anyMatch(Character::isISOControl))throw failure(HttpStatus.BAD_REQUEST,"INVALID_NAME","请输入 1～6 个字的昵称");
-        var prior=jdbc.queryForList("SELECT bird_id,adoption_name FROM bird_binding WHERE user_id=? AND request_id=?",user,requestId);
-        if(!prior.isEmpty()&&(!birdId.equals(prior.getFirst().get("bird_id"))||!nickname.equals(prior.getFirst().get("adoption_name"))))
-            throw failure(HttpStatus.CONFLICT,"IDEMPOTENCY_CONFLICT","同一请求编号不能用于不同领养内容");
+        var priorHist=jdbc.queryForList("SELECT id,binding_id,bird_id,nickname,adopted_at,released_at FROM bird_binding_history WHERE user_id=? AND adopt_request_id=?",user,requestId);
+        if(!priorHist.isEmpty()){
+            var row=priorHist.getFirst();
+            if(!birdId.equals(row.get("bird_id"))||!nickname.equals(row.get("nickname")))
+                throw failure(HttpStatus.CONFLICT,"IDEMPOTENCY_CONFLICT","同一请求编号不能用于不同领养内容");
+            String existingId=(String)row.get("binding_id");
+            Instant adopted=((Timestamp)row.get("adopted_at")).toInstant();
+            boolean active=row.get("released_at")==null;
+            return new Binding(birdId,active,existingId,(String)row.get("nickname"),existingId,"HATCHED",adopted,false,(String)row.get("id"));
+        }
         var birds=jdbc.query("SELECT * FROM bird WHERE id=? FOR UPDATE",this::row,birdId);
         if(birds.isEmpty())throw failure(HttpStatus.NOT_FOUND,"BIRD_NOT_FOUND","没有找到这只小鸟");
         requireActive(birds.getFirst());
-        var existing=jdbc.queryForList("SELECT id FROM bird_binding WHERE user_id=? AND bird_id=? FOR UPDATE",user,birdId);
-        if(!existing.isEmpty())return bindingFor(user,birdId);
+        var activeOwners=jdbc.queryForList("SELECT id,user_id FROM bird_binding WHERE active_bird_id=? FOR UPDATE",birdId);
+        if(!activeOwners.isEmpty()){
+            String ownerId=(String)activeOwners.getFirst().get("user_id");
+            if(user.equals(ownerId))return bindingFor(user,birdId);
+            throw failure(HttpStatus.CONFLICT,"BIRD_ALREADY_ADOPTED","这只小鸟已经有主人啦");
+        }
         var publications=jdbc.queryForList("SELECT r.payload FROM content_workspace w JOIN content_release r ON r.id=w.published_id WHERE w.id=1",String.class);
         var roles=jdbc.queryForList("SELECT character_id FROM content_entity WHERE bird_id=?",String.class,birdId);
         if(!roles.isEmpty()&&!publications.isEmpty()){
@@ -222,10 +244,36 @@ public class RegistrationService {
                 if(!enabled)throw failure(HttpStatus.CONFLICT,"CHARACTER_ADOPTION_CLOSED","该角色暂不开放新领养");
             }catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalStateException(e);}
         }
-        Instant now=Instant.now();String id=randomKey(16);
+        Instant now=Instant.now();
         String diaryCharacter = !roles.isEmpty() && DiaryBooks.id(roles.getFirst()) ? roles.getFirst() : null;
-        jdbc.update("INSERT INTO bird_binding(id,user_id,bird_id,nickname,adoption_name,request_id,created_at,hatched_at,diary_character_id) VALUES(?,?,?,?,?,?,?,?,?)",
-            id,user,birdId,nickname,nickname,requestId,Timestamp.from(now),Timestamp.from(now),diaryCharacter);
+        var priorOwned = jdbc.queryForList(
+            "SELECT id, diary_character_id FROM bird_binding WHERE user_id=? AND bird_id=? AND released_at IS NOT NULL ORDER BY released_at DESC, created_at DESC LIMIT 1 FOR UPDATE",
+            user, birdId);
+        String id;
+        boolean restored = false;
+        if (!priorOwned.isEmpty()) {
+            id = (String) priorOwned.getFirst().get("id");
+            restored = true;
+            try {
+                int updated = jdbc.update(
+                    "UPDATE bird_binding SET active_bird_id=?,released_at=NULL,release_request_id=NULL,request_id=?,nickname=?,adoption_name=?,diary_character_id=COALESCE(diary_character_id,?) WHERE id=? AND user_id=? AND released_at IS NOT NULL",
+                    birdId, requestId, nickname, nickname, diaryCharacter, id, user);
+                if (updated != 1) throw failure(HttpStatus.CONFLICT, "BIRD_ALREADY_ADOPTED", "这只小鸟已经有主人啦");
+            } catch (org.springframework.dao.DataIntegrityViolationException e) {
+                throw failure(HttpStatus.CONFLICT, "BIRD_ALREADY_ADOPTED", "这只小鸟已经有主人啦");
+            }
+            jdbc.update("UPDATE app_user SET state_version=state_version+1 WHERE id=?", user);
+        } else {
+            id = randomKey(16);
+            try {
+                jdbc.update("INSERT INTO bird_binding(id,user_id,bird_id,active_bird_id,nickname,adoption_name,request_id,created_at,hatched_at,diary_character_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    id,user,birdId,birdId,nickname,nickname,requestId,Timestamp.from(now),Timestamp.from(now),diaryCharacter);
+            } catch (org.springframework.dao.DataIntegrityViolationException e) {
+                throw failure(HttpStatus.CONFLICT,"BIRD_ALREADY_ADOPTED","这只小鸟已经有主人啦");
+            }
+        }
+        jdbc.update("INSERT INTO bird_binding_history(id,binding_id,user_id,bird_id,nickname,adopted_at,released_at,adopt_request_id,release_request_id,restored) VALUES(?,?,?,?,?,?,NULL,?,NULL,?)",
+            randomKey(16), id, user, birdId, nickname, Timestamp.from(now), requestId, restored);
         if (diaryCharacter != null) companions.adopted(user, diaryCharacter, id);
         if(!jdbc.queryForObject("SELECT initial_reward_received FROM app_user WHERE id=? FOR UPDATE",Boolean.class,user)) {
             points.getObject().welcome(user,id);
@@ -233,11 +281,39 @@ public class RegistrationService {
         }
         return bindingFor(user,birdId);
     }
+    @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public ReleaseResult release(String auth, String bindingId, String requestId, String ownershipId) {
+        String user = userId(auth);
+        jdbc.queryForObject("SELECT id FROM app_user WHERE id=? FOR UPDATE", String.class, user);
+        if (bindingId == null || !bindingId.matches("[0-9a-f]{32}")) throw failure(HttpStatus.BAD_REQUEST, "INVALID_PET_ID", "无效的宠物编号");
+        if (requestId == null || !requestId.matches("[A-Za-z0-9_-]{16,64}")) throw failure(HttpStatus.BAD_REQUEST, "INVALID_REQUEST_ID", "请提供有效请求编号");
+        if (ownershipId == null || !ownershipId.matches("[0-9a-f]{32}")) throw failure(HttpStatus.BAD_REQUEST, "INVALID_OWNERSHIP_ID", "请刷新后重新确认领养关系");
+        var priorHistory = jdbc.queryForList("SELECT id,binding_id,bird_id,released_at FROM bird_binding_history WHERE user_id=? AND release_request_id=?", user, requestId);
+        if (!priorHistory.isEmpty()) {
+            var row = priorHistory.getFirst();
+            if (!bindingId.equals(row.get("binding_id")) || !ownershipId.equals(row.get("id"))) throw failure(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT", "同一请求编号不能用于不同放弃操作");
+            return new ReleaseResult(bindingId, (String) row.get("bird_id"), true, ((Timestamp) row.get("released_at")).toInstant(), true);
+        }
+        var rows = jdbc.queryForList("SELECT id,bird_id,released_at FROM bird_binding WHERE id=? AND user_id=? FOR UPDATE", bindingId, user);
+        if (rows.isEmpty()) throw failure(HttpStatus.NOT_FOUND, "PET_NOT_FOUND", "没有找到属于你的小鸟");
+        var row = rows.getFirst();
+        if (row.get("released_at") != null) throw failure(HttpStatus.CONFLICT, "BINDING_ALREADY_RELEASED", "这只小鸟已经放弃领养了");
+        Instant now = Instant.now();
+        // 绑定可复用，每次领养的历史编号不可复用。先核对并关闭本次领养，再释放实体。
+        int closed = jdbc.update("UPDATE bird_binding_history SET released_at=?,release_request_id=? WHERE id=? AND binding_id=? AND user_id=? AND released_at IS NULL",
+            Timestamp.from(now), requestId, ownershipId, bindingId, user);
+        if (closed != 1) throw failure(HttpStatus.CONFLICT, "OWNERSHIP_CHANGED", "领养关系已变化，请刷新后重新确认");
+        jdbc.update("UPDATE bird_binding SET released_at=?,release_request_id=?,active_bird_id=NULL WHERE id=? AND user_id=? AND released_at IS NULL",
+            Timestamp.from(now), requestId, bindingId, user);
+
+        jdbc.update("UPDATE app_user SET state_version=state_version+1 WHERE id=?", user);
+        return new ReleaseResult(bindingId, (String) row.get("bird_id"), true, now, false);
+    }
     /** Compatibility adapter. Hidden codes are no longer required or used. */
     @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Bird claim(String auth,String id,String ignoredCode,String name) {
-        adopt(auth,id,"legacy_adopt_"+id,name);
-        return jdbc.queryForObject("SELECT b.*,bb.nickname AS binding_name,bb.created_at AS binding_at FROM bird_binding bb JOIN bird b ON b.id=bb.bird_id WHERE bb.user_id=? AND bb.bird_id=? FOR UPDATE",this::bindingBird,userId(auth),id);
+        adopt(auth,id,"legacy_"+randomKey(12),name);
+        return jdbc.queryForObject("SELECT b.*,bb.nickname AS binding_name,bb.created_at AS binding_at FROM bird_binding bb JOIN bird b ON b.id=bb.bird_id WHERE bb.user_id=? AND bb.bird_id=? AND bb.released_at IS NULL FOR UPDATE",this::bindingBird,userId(auth),id);
     }
 
     @Transactional

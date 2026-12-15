@@ -38,6 +38,8 @@ public class CloudPetController {
     }
     @PostMapping("/pets/{petId}/actions")
     public Map<String,Object> action(@RequestHeader(value="Authorization",required=false) String auth,@PathVariable String petId,@RequestBody JsonNode body){return pets.act(auth,petId,parse(body,CloudPetService.Command.class));}
+    @PostMapping("/pets/{petId}/release")
+    public Map<String,Object> release(@RequestHeader(value="Authorization",required=false) String auth,@PathVariable String petId,@RequestBody JsonNode body){return pets.release(auth,petId,parse(body,CloudPetService.ReleaseCommand.class));}
     @GetMapping("/operations/{requestId}")
     public Map<String,Object> operation(@RequestHeader(value="Authorization",required=false) String auth,@PathVariable String requestId){return pets.operation(auth,requestId);}
     @GetMapping("/pets/{petId}/inventory-ledger")

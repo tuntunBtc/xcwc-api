@@ -313,7 +313,7 @@ public class ShopCatalogService {
     static String ipCode(String value) {
         if (value == null || value.isBlank()) return null;
         String normalized = value.strip().toUpperCase(Locale.ROOT);
-        require(IP_CODE.matcher(normalized).matches(), "IP CODE 须为 1–64 位字母、数字、下划线或横线（如 HANGZHOU-GUIHUA）");
+        require(IP_CODE.matcher(normalized).matches(), "IP CODE 须为 1–64 位字母、数字、下划线或横线（如 ZJ-HZ-GUIHUA）");
         return normalized;
     }
 

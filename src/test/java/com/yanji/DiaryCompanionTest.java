@@ -242,7 +242,7 @@ class DiaryCompanionTest {
 
     @Test void accountsBirdInstancesAndUnadoptedRolesHaveSeparateDeliveryClocks() throws Exception {
         String otherAuth = newAccount(), otherUser = users.userId(otherAuth);
-        String sharedBird = bird();
+        String firstBird = bird();
         // Open both unadopted roles first. Adopting one role should suppress only its duplicate virtual delivery.
         Instant start = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).minus(Duration.ofHours(3));
         now = start;
@@ -251,9 +251,9 @@ class DiaryCompanionTest {
         for (String role : List.of(ROLE, OTHER))
             mvc.perform(get(path + role + "/" + date()).header("Authorization", auth)).andExpect(status().isOk());
         now = start.plus(Duration.ofHours(3));
-        String first = adopt(auth, sharedBird, now);
+        String first = adopt(auth, firstBird, now);
         String second = adopt(auth, bird(), now);
-        String neighbor = adopt(otherAuth, sharedBird, now);
+        String neighbor = adopt(otherAuth, bird(), now);
         schedule.tick();
         now = start.plus(CYCLE);
         schedule.tick();

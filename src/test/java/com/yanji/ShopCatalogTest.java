@@ -88,24 +88,30 @@ class ShopCatalogTest {
     @Test void defaultCatalogIncludesConfirmedHangzhouAdditionsAtUnifiedRetailPriceAndPurchaseLink() throws Exception {
         var service=new ShopCatalogService(mapper, "");
         var all=service.products(null,"default",1,100);
-        assertThat(all.total()).isEqualTo(17);
+        assertThat(all.total()).isEqualTo(11);
         assertThat(all.items()).allSatisfy(item -> {
-            assertThat(item.price()).isEqualByComparingTo("79.00");
+            assertThat(item.price()).isGreaterThan(java.math.BigDecimal.ZERO);
             assertThat(item.purchaseUrl()).as("purchase link for %s",item.id())
-                .isEqualTo("https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7");
+                .matches("https://item\\.taobao\\.com/item\\.htm\\?id=\\d+");
         });
-        assertThat(service.products("hangzhou","default",1,100).total()).isEqualTo(11);
+        assertThat(service.product("hangzhou-xihu").purchaseUrl()).isEqualTo("https://item.taobao.com/item.htm?id=1046998555990");
+        assertThat(service.product("hangzhou-guihua").purchaseUrl()).isEqualTo("https://item.taobao.com/item.htm?id=1086450777362");
+        assertThat(service.product("hangzhou-baitou-gaojie").purchaseUrl()).isEqualTo("https://item.taobao.com/item.htm?id=1043624240393");
+        assertThat(service.product("hangzhou-xueyanque").title()).isEqualTo("雪雁雀");
+        assertThat(service.product("taizhou-qijiajun").title()).isEqualTo("戚家军小鸟");
+        assertThat(service.product("hangzhou-lihua-chunyan").title()).isEqualTo("梨花春燕");
+        assertThat(service.products("zj-hz","default",1,100).total()).isEqualTo(8);
         assertThat(all.items()).extracting(ShopCatalogService.Product::id)
-            .endsWith("hangzhou-baitou-gaojie","hangzhou-jigong");
+            .endsWith("hangzhou-xueyanque","taizhou-qijiajun","hangzhou-lihua-chunyan");
         var baitou=service.product("hangzhou-baitou-gaojie");
-        var jigong=service.product("hangzhou-jigong");
+        var xueyanque=service.product("hangzhou-xueyanque");
         assertThat(baitou.title()).isEqualTo("白头高洁");
-        assertThat(jigong.title()).isEqualTo("济公小鸟");
+        assertThat(xueyanque.title()).isEqualTo("雪雁雀");
         assertThat(baitou.sortOrder()).isEqualTo(160);
-        assertThat(jigong.sortOrder()).isEqualTo(170);
-        for(var item:List.of(baitou,jigong)) {
-            assertThat(item.cityCode()).isEqualTo("hangzhou");
-            assertThat(item.cityKey()).isEqualTo("HANGZHOU");
+        assertThat(xueyanque.sortOrder()).isEqualTo(180);
+        for(var item:List.of(baitou,xueyanque)) {
+            assertThat(item.cityCode()).isEqualTo("zj-hz");
+            assertThat(item.cityKey()).isEqualTo("ZJ-HZ");
             assertThat(item.cityName()).isEqualTo("杭州");
         }
     }

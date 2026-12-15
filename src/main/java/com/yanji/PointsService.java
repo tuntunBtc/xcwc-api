@@ -74,7 +74,7 @@ public class PointsService {
     }
     private void ownBird(String user, String birdId) {
         // Claim also locks the bird, so ownership is checked using a current read.
-        var rows = jdbc.queryForList("SELECT bb.user_id FROM bird_binding bb JOIN bird b ON b.id=bb.bird_id WHERE b.id=? AND bb.user_id=? AND b.active=TRUE FOR UPDATE", birdId,user);
+        var rows = jdbc.queryForList("SELECT bb.user_id FROM bird_binding bb JOIN bird b ON b.id=bb.bird_id WHERE b.id=? AND bb.user_id=? AND bb.released_at IS NULL AND b.active=TRUE FOR UPDATE", birdId,user);
         if (rows.isEmpty() || !user.equals(rows.getFirst().get("user_id")))
             throw fail(HttpStatus.NOT_FOUND, "OWNED_BIRD_NOT_FOUND", "没有找到属于你的小鸟");
     }
@@ -199,17 +199,17 @@ public class PointsService {
         account(user, true);
         ownBird(user, birdId);
         if (skinId == null) {
-            jdbc.update("UPDATE bird_binding SET equipped_skin_id=NULL WHERE bird_id=? AND user_id=?", birdId,user);
+            jdbc.update("UPDATE bird_binding SET equipped_skin_id=NULL WHERE bird_id=? AND user_id=? AND released_at IS NULL", birdId,user);
             return new Outfit(birdId, null, null);
         }
         var rows = jdbc.query("SELECT s.visual_key FROM user_skin u JOIN skin_catalog s ON s.id=u.skin_id WHERE u.user_id=? AND u.skin_id=? FOR UPDATE",
             (r,n) -> r.getString(1), user, skinId);
         if (rows.isEmpty()) throw fail(HttpStatus.CONFLICT, "SKIN_NOT_OWNED", "请先兑换该皮肤");
-        jdbc.update("UPDATE bird_binding SET equipped_skin_id=? WHERE bird_id=? AND user_id=?", skinId, birdId,user);
+        jdbc.update("UPDATE bird_binding SET equipped_skin_id=? WHERE bird_id=? AND user_id=? AND released_at IS NULL", skinId, birdId,user);
         return new Outfit(birdId, skinId, rows.getFirst());
     }
     public List<Outfit> outfits(String auth) {
-        return jdbc.query("SELECT b.bird_id,b.equipped_skin_id,s.visual_key FROM bird_binding b LEFT JOIN skin_catalog s ON s.id=b.equipped_skin_id WHERE b.user_id=? ORDER BY b.bird_id",
+        return jdbc.query("SELECT b.bird_id,b.equipped_skin_id,s.visual_key FROM bird_binding b LEFT JOIN skin_catalog s ON s.id=b.equipped_skin_id WHERE b.user_id=? AND b.released_at IS NULL ORDER BY b.bird_id",
             (r,n) -> new Outfit(r.getString(1), r.getString(2), r.getString(3)), registration.userId(auth));
     }
 }

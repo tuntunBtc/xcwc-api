@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: XCWH 小程序与运营后台 API
   version: 1.1.0
-  description: XCWH H5：账号密码会话、多账号实体领养和免费立即孵化、叽分与受控合照。保持旧内部 ID；隐藏码不再参与领养。请求 Content-Type
+  description: XCWH H5：账号密码会话、实体单主人领养和免费立即孵化、叽分与受控合照。保持旧内部 ID；隐藏码不再参与领养。请求 Content-Type
     不受支持时返回 415 和 UNSUPPORTED_MEDIA_TYPE，不视为服务端故障。 小程序云端宠物 GET 为业务只读；未初始化返回 CLOUD_INITIALIZATION_REQUIRED，显式
     POST /me/pets/initialize 后重读。 2026-11-14 增加独立管理鉴权、内容发布、素材与账号永久装扮权益；与商品展示无自动关联。
 servers:
@@ -351,13 +351,109 @@ paths:
           pattern: ^[0-9a-f]{32}$
       tags: &getCloudPetTags
       - 云端养成
+  /bird/v1/me/pets/{petId}/release:
+    post:
+      operationId: releaseCloudPet
+      summary: 主动放弃当前领养
+      description: 仅限本人确认。成功后实体立即可供领养，不触发退款。结果不确定时原样重试，返回原回执，不影响后续重领。
+      security:
+      - bearer: []
+      parameters:
+      - name: petId
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[0-9a-f]{32}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReleaseRequest'
+      responses:
+        '200':
+          description: 放弃成功或原请求重放
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudReleaseReceipt'
+        '400':
+          description: 请求编号或领养关系编号无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Error/content/application~1json/schema'
+        '401':
+          description: 登录失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Error/content/application~1json/schema'
+        '404':
+          description: PET_NOT_FOUND，未找到本人领养记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Error/content/application~1json/schema'
+        '409':
+          description: OWNERSHIP_CHANGED、BINDING_ALREADY_RELEASED 或 IDEMPOTENCY_CONFLICT，刷新后重新确认
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Error/content/application~1json/schema'
+  /bird/v1/me/bindings/{bindingId}/release:
+    post:
+      operationId: releaseBinding
+      summary: 主动放弃当前领养
+      description: 仅限本人确认。成功后实体立即可供领养，不触发退款。结果不确定时原样重试，返回原回执，不影响后续重领。
+      security:
+      - bearer: []
+      parameters:
+      - name: bindingId
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[0-9a-f]{32}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReleaseRequest'
+      responses:
+        '200':
+          description: 放弃成功或原请求重放
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseReceipt'
+        '400':
+          description: 请求编号或领养关系编号无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Error/content/application~1json/schema'
+        '401':
+          description: 登录失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Error/content/application~1json/schema'
+        '404':
+          description: PET_NOT_FOUND，未找到本人领养记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Error/content/application~1json/schema'
+        '409':
+          description: OWNERSHIP_CHANGED、BINDING_ALREADY_RELEASED 或 IDEMPOTENCY_CONFLICT，刷新后重新确认
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Error/content/application~1json/schema'
   /bird/v1/me/pets/adopt:
     post:
       operationId: adoptCloudPet
       summary: adoptCloudPet
-      description: Explicit confirmation only; account/entity unique binding, free
-        immediate hatch and initial inventory in one transaction. Request IDs are
-        unique within cloud operations per account.
+      description: 确认后立即孵化，实体同一时间仅限一位主人。已有其他主人时返回 409 BIRD_ALREADY_ADOPTED。重领会更换 ownershipId。
       security: &adoptCloudPetSecurity
       - bearer: []
       responses: &adoptCloudPetResponses
@@ -1355,7 +1451,7 @@ paths:
   /bird/v1/me/birds:
     get:
       operationId: myBirds
-      summary: 查询当前账号绑定的小鸟和独立昵称，多账号可以各有同实体
+      summary: 查询当前账号绑定的小鸟和独立昵称，仅返回当前有效领养
       security: &myBirdsSecurity
       - bearer: []
       responses: &myBirdsResponses
@@ -2046,9 +2142,9 @@ paths:
     - $ref: '#/components/parameters/BirdId'
     post:
       operationId: adoptBird
-      summary: 登录后多账号领养：同账号同实体一次，免费立即孵化
+      summary: 登录后确认领养，同一实体同时仅限一位主人，免费立即孵化
       description: 只接受用户确认提交；打开链接/登录不创建绑定。用户昵称与穿戴独立。首次新领养账号 +5 初见礼，迁移旧账号不补发。相同 requestId
-        改实体或昵称返回 409；同实体不同 requestId 返回已有结果。 历史绑定入口保留兼容；新小程序统一 POST /me/pets/adopt。暂不承诺移除日期。
+        改实体或昵称返回 409；当前主人重复领养返回已有结果，其他账号收到 409 BIRD_ALREADY_ADOPTED。 历史绑定入口保留兼容；新小程序统一 POST /me/pets/adopt。暂不承诺移除日期。
       security: &adoptBirdSecurity
       - bearer: []
       requestBody: &adoptBirdRequestBody
@@ -4064,6 +4160,9 @@ paths:
               schema:
                 $ref: '#/components/responses/Error/content/application~1json/schema'
   /bird/v1/oss/uploads/{filename}:
+    servers:
+    - {url: /, description: 正式素材}
+    - {url: /test, description: 测试网关独立素材前缀，支持 Range 和 HEAD}
     get:
       operationId: readPublicOperationalImage
       summary: 匿名读取新上传的公开运营图片或视频
@@ -4163,24 +4262,102 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
-  /test/bird/v1/oss/uploads/{filename}:
-    parameters:
-    - {in: path, name: filename, required: true, schema: {type: string}}
+  /admin/v1/adoptions/users:
     get:
-      operationId: getNestTestUpload
-      summary: 测试环境读取独立前缀下的运营素材，支持 Range
-      security: []
-      responses: &nestAssetResponses
-        '200': {description: 完整文件}
-        '206': {description: 请求的字节区间}
-        '304': {description: 缓存有效}
-        '404': {description: 未启用或未找到文件}
-        '416': {description: 字节区间错误}
-    head:
-      operationId: headNestTestUpload
-      summary: 读取测试运营素材响应头
-      security: []
-      responses: *nestAssetResponses
+      operationId: listAdoptionUsers
+      summary: 查询领养用户
+      description: 需要 adoption:read 权限。当前昵称读取有效绑定，领养时间取本次领养开始时间。
+      security: [{adminBearer: []}]
+      parameters:
+      - {name: userId, in: query, schema: {type: string}}
+      - {name: source, in: query, schema: {type: string}}
+      - {name: hasBird, in: query, schema: {type: boolean}}
+      - {name: page, in: query, schema: {type: integer, default: 1}}
+      - {name: size, in: query, schema: {type: integer, default: 20}}
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {type: object}}
+                  total: {type: integer}
+                  page: {type: integer}
+                  size: {type: integer}
+        '401': {description: 管理员登录失效}
+        '403': {description: 缺少领养查询权限}
+  /admin/v1/adoptions/users/{userId}:
+    get:
+      operationId: getAdoptionUser
+      summary: 查询用户当前小鸟和历次领养
+      description: 需要 adoption:read 权限。当前昵称读取有效绑定，领养时间取本次领养开始时间。
+      security: [{adminBearer: []}]
+      parameters:
+      - {name: userId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: {type: object}
+                  currentBirds: {type: array, items: {type: object}}
+                  history: {type: array, items: {type: object}}
+        '401': {description: 管理员登录失效}
+        '403': {description: 缺少领养查询权限}
+        '404': {description: 未找到对应记录}
+  /admin/v1/adoptions/birds:
+    get:
+      operationId: listAdoptionBirds
+      summary: 按实体编码、链接或主人筛选领养记录
+      description: 需要 adoption:read 权限。当前昵称读取有效绑定，领养时间取本次领养开始时间。
+      security: [{adminBearer: []}]
+      parameters:
+      - {name: query, in: query, schema: {type: string}}
+      - {name: userId, in: query, schema: {type: string}}
+      - {name: status, in: query, schema: {type: string}}
+      - {name: page, in: query, schema: {type: integer, default: 1}}
+      - {name: size, in: query, schema: {type: integer, default: 20}}
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {type: object}}
+                  total: {type: integer}
+                  page: {type: integer}
+                  size: {type: integer}
+        '401': {description: 管理员登录失效}
+        '403': {description: 缺少领养查询权限}
+  /admin/v1/adoptions/birds/{codeOrId}:
+    get:
+      operationId: getAdoptionBird
+      summary: 查询实体的当前主人和领养历史
+      description: 需要 adoption:read 权限。当前昵称读取有效绑定，领养时间取本次领养开始时间。
+      security: [{adminBearer: []}]
+      parameters:
+      - {name: codeOrId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entity: {type: object}
+                  ownership: {type: object}
+                  history: {type: array, items: {type: object}}
+        '401': {description: 管理员登录失效}
+        '403': {description: 缺少领养查询权限}
+        '404': {description: 未找到对应记录}
   /admin/v1/bird/brand-ips/{id}/nest-interactions:
     parameters: &nestParameters
     - {name: id, in: path, required: true, schema: {type: string}, description: 稳定的小鸟角色 ID}
@@ -4814,6 +4991,39 @@ components:
           format: int64
         accountVersion:
           type: string
+    OwnershipId:
+      type: string
+      pattern: '^[0-9a-f]{32}$'
+      description: 单次领养关系编号。重领时更换，放弃时必须使用用户确认的那一段编号。
+    ReleaseRequest:
+      type: object
+      required: [requestId, ownershipId]
+      properties:
+        requestId:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{16,64}$'
+          description: 同一账号放弃请求的唯一编号，云端接口禁止 system_ 前缀。
+        ownershipId:
+          $ref: '#/components/schemas/OwnershipId'
+    ReleaseReceipt:
+      type: object
+      required: [bindingId, birdId, released, releasedAt, replayed]
+      properties:
+        bindingId: {type: string}
+        birdId: {type: string}
+        released: {type: boolean, enum: [true]}
+        releasedAt: {type: string, format: date-time}
+        replayed: {type: boolean}
+    CloudReleaseReceipt:
+      allOf:
+      - $ref: '#/components/schemas/ReleaseReceipt'
+      - type: object
+        required: [requestId, ownershipId, outcome]
+        properties:
+          requestId: {type: string}
+          ownershipId:
+            $ref: '#/components/schemas/OwnershipId'
+          outcome: {type: string, enum: [SUCCEEDED]}
     CloudPet:
       type: object
       description: 当前快照保留 normal-v1 养成规则，续火花作为独立能力。旧服务或历史回执可同时省略 sparkRuleVersion 和 spark；出现其中一个字段时两个都必须有效。
@@ -4837,6 +5047,8 @@ components:
       - cleaning
       - supplyClaimed
       properties:
+        ownershipId:
+          $ref: '#/components/schemas/OwnershipId'
         petId:
           type: string
         birdId:
@@ -5783,6 +5995,14 @@ components:
       - birdId
       - bound
       properties:
+        ownershipId:
+          type: string
+          nullable: true
+          pattern: '^[0-9a-f]{32}$'
+          description: 当前领养关系编号，未领养时为空。历史回执只能用于核对原操作。
+        adoptedByOther:
+          type: boolean
+          description: 已有其他主人，不返回对方身份。
         birdId:
           type: string
         bound:

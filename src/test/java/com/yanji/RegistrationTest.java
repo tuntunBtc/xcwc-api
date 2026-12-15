@@ -76,15 +76,16 @@ class RegistrationTest {
         assertThat(service.mine(auth(owner))).hasSize(1);
         assertThat(service.mine(auth(owner)).getFirst().name()).isEqualTo("我的燕叽");
         assertThat(service.mine(auth(other))).isEmpty();
-        assertThat(service.claim(auth(other), bird.id(), null, "我的鸟").name()).isEqualTo("我的鸟");
+        assertThatThrownBy(() -> service.claim(auth(other), bird.id(), null, "我的鸟"))
+            .isInstanceOf(RegistrationService.Failure.class).extracting("code").isEqualTo("BIRD_ALREADY_ADOPTED");
         assertThat(jdbc.queryForObject("SELECT claim_hash FROM bird", String.class)).isNotEqualTo(bird.claimCode());
-        mvc.perform(get("/bird/v1/birds/" + bird.id())).andExpect(status().isOk()).andExpect(jsonPath("$.claimed").value(false))
+        mvc.perform(get("/bird/v1/birds/" + bird.id())).andExpect(status().isOk()).andExpect(jsonPath("$.claimed").value(true))
             .andExpect(jsonPath("$.name").value("燕叽")).andExpect(jsonPath("$.claimHash").doesNotExist()).andExpect(jsonPath("$.ownerId").doesNotExist());
         mvc.perform(get("/bird/v1/me/birds")).andExpect(status().isUnauthorized());
         assertThat(service.mine(auth(service.login("owner", "password-12345")))).hasSize(1);
     }
 
-    @Test void concurrentAccountsMayBothBindOneEntity() throws Exception {
+    @Test void concurrentAccountsOnlyAllowOneOwnerPerEntity() throws Exception {
         var owner = service.register("owner", "password-12345");
         var other = service.register("other", "password-12345");
         var bird = service.provision();
@@ -93,12 +94,12 @@ class RegistrationTest {
             var tasks = java.util.List.of(owner, other).stream().map(session -> executor.submit(() -> {
                 start.await();
                 try { service.claim(auth(session), bird.id(), bird.claimCode(), "燕叽"); return true; }
-                catch (RegistrationService.Failure error) { assertThat(error.code).isEqualTo("ALREADY_CLAIMED"); return false; }
+                catch (RegistrationService.Failure error) { assertThat(error.code).isEqualTo("BIRD_ALREADY_ADOPTED"); return false; }
             })).toList();
             start.countDown();
             int winners = 0;
             for (var task : tasks) if (task.get(10, TimeUnit.SECONDS)) winners++;
-            assertThat(winners).isEqualTo(2);
+            assertThat(winners).isEqualTo(1);
         }
     }
 

@@ -238,7 +238,7 @@ public class ContentService {
         if(!previous.isEmpty()&&!previous.getFirst().equals(character))throw failure(HttpStatus.CONFLICT,"ENTITY_CHARACTER_IMMUTABLE");
         if(birds.getFirst().get("ip_code")!=null&&!birds.getFirst().get("ip_code").equals(ContentRules.index(published(),"characters",500).get(character).path("code").asText()))throw ContentRules.fail("EXISTING_IP_CODE_MISMATCH");
         if(previous.isEmpty())db.update("INSERT INTO content_entity(bird_id,character_id) VALUES(?,?)",bird,character);
-        if (DiaryBooks.id(character)) db.update("UPDATE bird_binding SET diary_character_id=? WHERE bird_id=? AND diary_character_id IS NULL",character,bird);
+        if (DiaryBooks.id(character)) db.update("UPDATE bird_binding SET diary_character_id=? WHERE bird_id=? AND released_at IS NULL AND diary_character_id IS NULL",character,bird);
         audit(a,"MAP_ENTITY",bird+":"+character);}
     public String characterForBird(String bird){var list=db.queryForList("SELECT character_id FROM content_entity WHERE bird_id=?",String.class,bird);return list.isEmpty()?null:list.getFirst();}
 }

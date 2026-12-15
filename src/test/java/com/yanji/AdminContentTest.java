@@ -181,19 +181,19 @@ class AdminContentTest {
         content.save(version(),doc);
 
         var known=brands.detail("yellow");
-        assertThat(known).containsEntry("city","杭州").containsEntry("cityCode","HANGZHOU");
+        assertThat(known).containsEntry("city","杭州").containsEntry("cityCode","ZJ-HZ");
         assertThat(brands.list("","杭州市","","",1,20).get("total")).isEqualTo(1);
         var stored=(JsonNode)content.draft().get("content");
         assertEquals("city_old_hangzhou",BrandIpContent.character(stored,"yellow").path("brand").path("cityCode").asText());
         var saved=brands.save("yellow",known.get("draftVersion").toString(),brandInput(known));
-        assertThat(saved).containsEntry("cityCode","HANGZHOU");
+        assertThat(saved).containsEntry("cityCode","ZJ-HZ");
 
         var custom=brands.detail("fixture_two");
         assertThat(custom).containsEntry("city","新郑市").containsEntry("cityCode","legacy_new_city");
         var renamed=brands.save("fixture_two",custom.get("draftVersion").toString(),brandInput(custom).put("city","新郑市").put("name","修改名称"));
         assertThat(renamed).containsEntry("cityCode","legacy_new_city");
         var created=brands.create(json.createObjectNode().put("name","洛阳小鸟").put("city"," 洛阳市 "));
-        assertThat(created).containsEntry("city","洛阳").containsEntry("cityCode","LUOYANG");
+        assertThat(created).containsEntry("city","洛阳").containsEntry("cityCode","HA-LY");
         assertThat(BrandCityCodes.code("新郑")).isNull();
     }
 
@@ -394,7 +394,7 @@ class AdminContentTest {
     @Test void outfitConflictAndAccessoryCompatibilityPreserveAccountOwnership(){String r=ready();wardrobe.acquire(userAuth,new WardrobeService.Acquire(requestId(),"hat",r));wardrobe.acquire(userAuth,new WardrobeService.Acquire(requestId(),"raincoat",r));wardrobe.wear(userAuth,pet,new WardrobeService.Wear(requestId(),"0","yellow_default",Map.of("head","hat")));var result=wardrobe.wear(userAuth,pet,new WardrobeService.Wear(requestId(),"1","raincoat",null));assertThat(result.get("removedAccessoryIds")).isEqualTo(List.of("hat"));assertThat(wardrobe.catalog(userAuth).get("ownedIds").toString()).contains("hat");assertThatThrownBy(()->wardrobe.wear(userAuth,pet,new WardrobeService.Wear(requestId(),"0","raincoat",null))).hasMessageContaining("OUTFIT_VERSION_CONFLICT");}
     @Test void laterPetSharesUnlockAndOtherAccountCannotEquip(){String r=ready();wardrobe.acquire(userAuth,new WardrobeService.Acquire(requestId(),"raincoat",r));String bird2=users.provision().id();content.mapEntity(bird2,"yellow");String pet2=((Map<?,?>)pets.adopt(userAuth,new CloudPetService.Adoption(requestId(),bird2,"二鸟")).get("pet")).get("petId").toString();wardrobe.wear(userAuth,pet2,new WardrobeService.Wear(requestId(),"0","raincoat",null));assertThat(wardrobe.outfit(userAuth,pet).get("appearanceId")).isEqualTo("yellow_default");String other="Bearer "+users.register("other_"+users.randomKey(6),"fixture-password-123").token();assertThatThrownBy(()->wardrobe.outfit(other,pet)).hasMessageContaining("PET_NOT_FOUND");}
     @Test void cannotDeletePublishedItemsOrCompatibility(){ready();doc.withArray("accessories").removeAll();content.save(version(),doc);assertThatThrownBy(()->content.publish(version(),requestId())).hasMessageContaining("PUBLISHED_ITEM_CANNOT_BE_DELETED");}
-    @Test void adoptionClosedStillAllowsExistingPet(){ready();((ObjectNode)doc.get("characters").get(0)).put("adoptionEnabled",false);publish();assertThat(pets.detail(userAuth,pet)).containsKey("pet");assertThat(users.adopt(userAuth,bird,requestId(),"重试").bindingId()).isEqualTo(pet);String other="Bearer "+users.register("other_"+users.randomKey(6),"fixture-password-123").token();assertThatThrownBy(()->users.adopt(other,bird,requestId(),"鸟")).hasMessageContaining("暂不开放");}
+    @Test void adoptionClosedStillAllowsExistingPet(){ready();((ObjectNode)doc.get("characters").get(0)).put("adoptionEnabled",false);publish();assertThat(pets.detail(userAuth,pet)).containsKey("pet");assertThat(users.adopt(userAuth,bird,requestId(),"重试").bindingId()).isEqualTo(pet);String other="Bearer "+users.register("other_"+users.randomKey(6),"fixture-password-123").token();String bird2=users.provision().id();content.mapEntity(bird2,"yellow");assertThatThrownBy(()->users.adopt(other,bird2,requestId(),"鸟")).hasMessageContaining("暂不开放");}
     @Test void imageUploadWorksWithoutLicenseAndRejectsSpoofedFiles() throws Exception {
         var bytes=new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(8,8,BufferedImage.TYPE_INT_ARGB),"png",bytes);

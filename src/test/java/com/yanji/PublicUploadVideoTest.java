@@ -55,6 +55,10 @@ class PublicUploadVideoTest {
             @Override public byte[] getBytes(){throw new AssertionError("Upload must not request a whole-file byte array");}
         };
     }
+    String objectPath(String filename) {
+        return objects.keySet().stream().filter(k -> k.endsWith("/" + filename) || k.equals(filename))
+            .findFirst().orElseThrow();
+    }
     String upload(MockMultipartFile file) throws Exception {
         var result=mvc.perform(multipart("/admin/v1/oss/uploads").file(file).header("Authorization",admin))
             .andExpect(status().isCreated()).andExpect(jsonPath("$.mime").value("video/mp4"))
@@ -66,7 +70,7 @@ class PublicUploadVideoTest {
         for(long size:new long[]{14L*1024*1024,PublicUploadService.MAX_BYTES}){
             Path file=padded(size);String expected=PublicUploadFiles.sha256(file);String path=upload(streamed(file,false));
             String filename=path.substring(path.lastIndexOf('/')+1);
-            assertThat(Files.size(objects.get(filename))).isEqualTo(size);assertThat(PublicUploadFiles.sha256(objects.get(filename))).isEqualTo(expected);
+            assertThat(Files.size(objects.get(objectPath(filename)))).isEqualTo(size);assertThat(PublicUploadFiles.sha256(objects.get(objectPath(filename)))).isEqualTo(expected);
             mvc.perform(head(path)).andExpect(status().isOk()).andExpect(header().longValue("Content-Length",size)).andExpect(content().bytes(new byte[0]));
             mvc.perform(get(path).header("Range","bytes=0-31")).andExpect(status().isPartialContent()).andExpect(content().bytes(Arrays.copyOf(clip,32)))
                 .andExpect(header().string("Content-Range","bytes 0-31/"+size)).andExpect(header().string("ETag","\""+expected+"\""));
@@ -79,7 +83,7 @@ class PublicUploadVideoTest {
             byte[] original;try(var in=getClass().getResourceAsStream(resource)){original=in.readAllBytes();}
             String path=upload(new MockMultipartFile("file","untrusted.bin","application/octet-stream",original));
             String filename=path.substring(path.lastIndexOf('/')+1);
-            assertThat(Files.readAllBytes(objects.get(filename))).containsExactly(original);
+            assertThat(Files.readAllBytes(objects.get(objectPath(filename)))).containsExactly(original);
             mvc.perform(get(path)).andExpect(status().isOk()).andExpect(content().contentType("video/mp4"))
                 .andExpect(content().bytes(original));
             mvc.perform(head(path)).andExpect(status().isOk()).andExpect(header().longValue("Content-Length",original.length));
@@ -118,7 +122,7 @@ class PublicUploadVideoTest {
     }
     @Test void twoPublicReadsCannotStarveVerificationAndSlotsRecover() throws Exception {
         String path=upload(new MockMultipartFile("file","tiny.mp4","video/mp4",clip));String filename=path.substring(path.lastIndexOf('/')+1);
-        String objectPath=objects.keySet().stream().filter(k->k.endsWith("/"+filename)||k.equals(filename)).findFirst().orElseThrow();
+        String objectPath=objectPath(filename);
         var entered=new CountDownLatch(2);var release=new CountDownLatch(1);
         when(store.downloadTo(eq(objectPath),any())).thenAnswer(call->{entered.countDown();assertThat(release.await(15,TimeUnit.SECONDS)).isTrue();Files.copy(objects.get(objectPath),call.getArgument(1),StandardCopyOption.REPLACE_EXISTING);return true;});
         try(var executor=Executors.newFixedThreadPool(2)){

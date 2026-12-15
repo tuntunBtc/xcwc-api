@@ -24,7 +24,7 @@ public class PetDiaryService {
     static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
     private static final String BINDING = """
         SELECT bb.user_id, bb.hatched_at FROM bird_binding bb
-        WHERE bb.id = ?
+        WHERE bb.id = ? AND bb.released_at IS NULL
         """;
 
     private final JdbcTemplate jdbc;
@@ -180,7 +180,7 @@ public class PetDiaryService {
             SELECT bb.id FROM bird_binding bb
             JOIN app_user u ON u.id = bb.user_id AND u.cloud_pet_enabled = TRUE
             JOIN pet_state p ON p.binding_id = bb.id
-            WHERE bb.hatched_at < ?
+            WHERE bb.hatched_at < ? AND bb.released_at IS NULL
               AND NOT EXISTS (SELECT 1 FROM pet_diary_day d WHERE d.binding_id = bb.id AND d.diary_date = ?)
             ORDER BY bb.id LIMIT ?
             """, String.class, Timestamp.from(date.plusDays(1).atStartOfDay(BUSINESS_ZONE).toInstant()), date, limit);

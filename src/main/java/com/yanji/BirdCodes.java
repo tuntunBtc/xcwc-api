@@ -5,7 +5,7 @@ import org.springframework.http.HttpStatus;
 
 /** External manufacturing codes, never user IDs or authentication credentials. */
 public final class BirdCodes {
-    public static final String REGEX = "[A-Z]{2}-[A-Z][A-Z0-9]{1,7}-[1-9][0-9]{0,18}";
+    public static final String REGEX = "(?:[A-Z]{2}-)?[A-Z]{2,3}-[A-Z][A-Z0-9]{1,7}-[1-9][0-9]{0,18}";
     private static final Pattern FORMAT = Pattern.compile(REGEX);
     private BirdCodes() {}
     public static String validate(String code) {

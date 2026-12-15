@@ -76,8 +76,8 @@ class AdminShopTest {
 
     private String write(String id, int version, boolean enabled) {
         return """
-            {"id":"%s","title":"桂花毛绒测试","cityCode":"SHAOXING","description":"测试商品描述","price":89.50,
-             "originalPrice":109.00,"badge":"限量新品","spec":"高约 15cm · 亲肤短毛绒","galleryImages":["%s"],"ipCode":"SHAOXING-GUIHUA",
+            {"id":"%s","title":"桂花毛绒测试","cityCode":"ZJ-SX","description":"测试商品描述","price":89.50,
+             "originalPrice":109.00,"badge":"限量新品","spec":"高约 15cm · 亲肤短毛绒","galleryImages":["%s"],"ipCode":"ZJ-SX-GUIHUA",
              "coverImageUrl":"%s","detailImageUrl":"%s","purchaseUrl":"https://item.taobao.com/item.htm?id=123",
              "sales":25,"stock":0,"sortOrder":8,"enabled":%s,"expectedVersion":%s}
             """.formatted(id, IMAGE, IMAGE, IMAGE, enabled, version);
@@ -94,32 +94,32 @@ class AdminShopTest {
         mvc.perform(get("/admin/v1/getRouters").header("Authorization", reader))
             .andExpect(status().isOk()).andExpect(jsonPath("$.data[1].children[0].meta.title").value("商品管理"));
         mvc.perform(post("/admin/v1/bird/brand-ips").header("Authorization", editor).contentType("application/json")
-            .content("{\"name\":\"商城测试角色\",\"city\":\"杭州\",\"code\":\"HANGZHOU-SHOP-TEST\"}"))
+            .content("{\"name\":\"商城测试角色\",\"city\":\"杭州\",\"code\":\"ZJ-HZ-SHOP-TEST\"}"))
             .andExpect(status().isCreated());
         mvc.perform(get(ADMIN).header("Authorization", reader))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(17))
-            .andExpect(jsonPath("$.cities[?(@.code == 'NINGBO')].name").value(org.hamcrest.Matchers.contains("宁波")))
-            .andExpect(jsonPath("$.cities[4].code").value("LUOYANG"))
-            .andExpect(jsonPath("$.ipCodes[?(@.code == 'HANGZHOU-SHOP-TEST')].cityCode")
-                .value(org.hamcrest.Matchers.contains("HANGZHOU")));
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(20))
+            .andExpect(jsonPath("$.cities[?(@.code == 'ZJ-NB')].name").value(org.hamcrest.Matchers.contains("宁波")))
+            .andExpect(jsonPath("$.cities[4].code").value("HA-LY"))
+            .andExpect(jsonPath("$.ipCodes[?(@.code == 'ZJ-HZ-SHOP-TEST')].cityCode")
+                .value(org.hamcrest.Matchers.contains("ZJ-HZ")));
         mvc.perform(post(ADMIN).header("Authorization", reader).contentType("application/json").content(write(ID, 0, true)))
             .andExpect(status().isForbidden());
         mvc.perform(post(ADMIN).header("Authorization", editor).contentType("application/json").content(write(ID, 0, true)))
             .andExpect(status().isCreated()).andExpect(header().string("Location", ADMIN + "/" + ID))
             .andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.cityName").value("绍兴"));
-        mvc.perform(get(ADMIN).header("Authorization", reader).param("q", "桂花毛绒").param("city", "SHAOXING"))
+        mvc.perform(get(ADMIN).header("Authorization", reader).param("q", "桂花毛绒").param("city", "ZJ-SX"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(ID));
         mvc.perform(get(ADMIN + "/" + ID).header("Authorization", reader))
             .andExpect(status().isOk()).andExpect(jsonPath("$.sales").value(25)).andExpect(jsonPath("$.stock").value(0));
-        mvc.perform(get(PUBLIC).param("city","SHAOXING").param("pageSize","100"))
+        mvc.perform(get(PUBLIC).param("city","ZJ-SX").param("pageSize","100"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(ID))
-            .andExpect(jsonPath("$.items[0].cityCode").value("shaoxing"))
-            .andExpect(jsonPath("$.items[0].cityKey").value("SHAOXING"))
+            .andExpect(jsonPath("$.items[0].cityCode").value("zj-sx"))
+            .andExpect(jsonPath("$.items[0].cityKey").value("ZJ-SX"))
             .andExpect(jsonPath("$.items[0].originalPrice").value(109.0))
             .andExpect(jsonPath("$.items[0].badge").value("限量新品"))
             .andExpect(jsonPath("$.items[0].spec").value("高约 15cm · 亲肤短毛绒"))
             .andExpect(jsonPath("$.items[0].galleryImages[0]").value(IMAGE))
-            .andExpect(jsonPath("$.items[0].ipCode").value("SHAOXING-GUIHUA"));
+            .andExpect(jsonPath("$.items[0].ipCode").value("ZJ-SX-GUIHUA"));
         mvc.perform(get(PUBLIC + "/" + ID)).andExpect(status().isOk()).andExpect(jsonPath("$.description").value("测试商品描述"))
             .andExpect(jsonPath("$.price").value(89.5)).andExpect(jsonPath("$.purchaseUrl").value("https://item.taobao.com/item.htm?id=123"))
             .andExpect(jsonPath("$.coverImageUrl").value(IMAGE));
@@ -142,7 +142,7 @@ class AdminShopTest {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.id").value(org.hamcrest.Matchers.startsWith("prd_")))
             .andExpect(jsonPath("$.enabled").value(false))
-            .andExpect(jsonPath("$.ipCode").value("SHAOXING-GUIHUA"))).path("id").asText();
+            .andExpect(jsonPath("$.ipCode").value("ZJ-SX-GUIHUA"))).path("id").asText();
         mvc.perform(get(PUBLIC + "/" + autoId)).andExpect(status().isNotFound());
     }
 
@@ -152,7 +152,7 @@ class AdminShopTest {
         JsonNode before = parse(mvc.perform(get(PUBLIC + "/" + id)).andExpect(status().isOk()));
         mvc.perform(get(ADMIN + "/" + id).header("Authorization", editor))
             .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(0))
-            .andExpect(jsonPath("$.sales").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$.sales").value(14))
             .andExpect(jsonPath("$.stock").value(org.hamcrest.Matchers.nullValue()));
         mvc.perform(put(ADMIN + "/" + id).header("Authorization", editor).contentType("application/json")
                     .content(write(id, 0, true).replace("\"stock\":0","\"stock\":-1")))
@@ -173,9 +173,9 @@ class AdminShopTest {
         for (String field : new String[]{"id","remark","coverCrop","detailCrop","cartHotspot","closeHotspot"}) {
             assertThat(after.get(field)).as(field).isEqualTo(before.get(field));
         }
-        assertThat(after.path("cityCode").asText()).isEqualTo("shaoxing");
-        assertThat(after.path("cityKey").asText()).isEqualTo("SHAOXING");
-        assertThat(after.path("ipCode").asText()).isEqualTo("SHAOXING-GUIHUA");
+        assertThat(after.path("cityCode").asText()).isEqualTo("zj-sx");
+        assertThat(after.path("cityKey").asText()).isEqualTo("ZJ-SX");
+        assertThat(after.path("ipCode").asText()).isEqualTo("ZJ-SX-GUIHUA");
         mvc.perform(put(ADMIN + "/" + id).header("Authorization", editor).contentType("application/json").content(write(id, 1, true)))
             .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
         JsonNode replaced = parse(mvc.perform(get(PUBLIC + "/" + id)).andExpect(status().isOk()));
@@ -191,19 +191,19 @@ class AdminShopTest {
         String editor = auth(973103, 2);
         String missing = "suzhou-30903";
         mvc.perform(get(ADMIN).header("Authorization", editor))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(17));
-        mvc.perform(get(PUBLIC).param("pageSize", "100")).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(16));
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(20));
+        mvc.perform(get(PUBLIC).param("pageSize", "100")).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(11));
         mvc.perform(get(PUBLIC + "/" + missing)).andExpect(status().isNotFound());
         mvc.perform(get(PUBLIC + "/hangzhou-xihu")).andExpect(status().isOk())
             .andExpect(jsonPath("$.purchaseUrl").value(org.hamcrest.Matchers.nullValue()))
             .andExpect(jsonPath("$.price").value(83))
             .andExpect(jsonPath("$.sortOrder").value(88))
-            .andExpect(jsonPath("$.ipCode").value("HANGZHOU-XIHU"));
+            .andExpect(jsonPath("$.ipCode").value("ZJ-HZ-XIHU"));
         mvc.perform(get(PUBLIC + "/hangzhou-guihua")).andExpect(status().isOk())
             .andExpect(jsonPath("$.ipCode").value(org.hamcrest.Matchers.nullValue()));
         JsonNode admin = parse(mvc.perform(get(ADMIN + "/" + missing).header("Authorization", editor))
             .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(0))
-            .andExpect(jsonPath("$.cityCode").value("SUZHOU")).andExpect(jsonPath("$.enabled").value(false)));
+            .andExpect(jsonPath("$.cityCode").value("JS-SZ")).andExpect(jsonPath("$.enabled").value(false)));
         var enabled = (ObjectNode) admin.deepCopy();
         enabled.put("expectedVersion", enabled.remove("version").asLong());
         enabled.put("enabled", true);
@@ -211,7 +211,7 @@ class AdminShopTest {
                 .content(mapper.writeValueAsString(enabled)))
             .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
         mvc.perform(get(PUBLIC + "/" + missing)).andExpect(status().isOk())
-            .andExpect(jsonPath("$.id").value(missing)).andExpect(jsonPath("$.cityCode").value("suzhou"));
+            .andExpect(jsonPath("$.id").value(missing)).andExpect(jsonPath("$.cityCode").value("js-sz"));
         mvc.perform(delete(ADMIN + "/" + missing).header("Authorization", editor).param("expectedVersion", "1"))
             .andExpect(status().isNoContent());
         mvc.perform(get(PUBLIC + "/" + missing)).andExpect(status().isNotFound());
@@ -223,8 +223,8 @@ class AdminShopTest {
         String reader = auth(973105, 4);
         String linkedId = "compiled-link-test";
         String legacyId = "legacy-code-test";
-        String oldCode = "HANGZHOU-LINK-OLD";
-        String newCode = "HANGZHOU-LINK-NEW";
+        String oldCode = "ZJ-HZ-LINK-OLD";
+        String newCode = "ZJ-HZ-LINK-NEW";
         String brandRoot = "/admin/v1/bird/brand-ips";
         ObjectNode bird = mapper.createObjectNode().put("name", "关联测试品牌").put("city", "杭州").put("code", oldCode);
         JsonNode original = parse(mvc.perform(post(brandRoot).header("Authorization", editor).contentType("application/json")
@@ -239,22 +239,22 @@ class AdminShopTest {
         linked.put("brandIpId", brandId);
         JsonNode created = parse(mvc.perform(post(ADMIN).header("Authorization", editor).contentType("application/json").content(linked.toString()))
             .andExpect(status().isCreated()).andExpect(jsonPath("$.brandIpId").value(brandId))
-            .andExpect(jsonPath("$.resolvedBrandIpId").value(brandId)).andExpect(jsonPath("$.ipCode").value("SHAOXING-GUIHUA"))
+            .andExpect(jsonPath("$.resolvedBrandIpId").value(brandId)).andExpect(jsonPath("$.ipCode").value("ZJ-SX-GUIHUA"))
             .andExpect(jsonPath("$.brandIpCode").value(oldCode))
-            .andExpect(jsonPath("$.cityCode").value("SHAOXING")));
+            .andExpect(jsonPath("$.cityCode").value("ZJ-SX")));
         mvc.perform(get(PUBLIC + "/" + linkedId))
             .andExpect(status().isOk()).andExpect(jsonPath("$.brandIpId").doesNotHaveJsonPath())
-            .andExpect(jsonPath("$.brandIpCode").doesNotHaveJsonPath()).andExpect(jsonPath("$.ipCode").value("SHAOXING-GUIHUA"));
+            .andExpect(jsonPath("$.brandIpCode").doesNotHaveJsonPath()).andExpect(jsonPath("$.ipCode").value("ZJ-SX-GUIHUA"));
         ObjectNode legacy = (ObjectNode) mapper.readTree(write(legacyId, 0, true));
         legacy.put("ipCode", oldCode);
         mvc.perform(post(ADMIN).header("Authorization", editor).contentType("application/json").content(legacy.toString()))
             .andExpect(status().isCreated()).andExpect(jsonPath("$.brandIpId").value(org.hamcrest.Matchers.nullValue()))
             .andExpect(jsonPath("$.resolvedBrandIpId").value(brandId));
-        mvc.perform(get(ADMIN).header("Authorization", reader).param("brandIpId", brandId).param("ipCode", "SHAOXING-GUIHUA"))
+        mvc.perform(get(ADMIN).header("Authorization", reader).param("brandIpId", brandId).param("ipCode", "ZJ-SX-GUIHUA"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
         mvc.perform(get(ADMIN).header("Authorization", reader).param("brandIpId", brandId).param("ipCode", oldCode))
             .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
-        mvc.perform(get(ADMIN).header("Authorization", reader).param("ipCode", "HANGZHOU-LINK"))
+        mvc.perform(get(ADMIN).header("Authorization", reader).param("ipCode", "ZJ-HZ-LINK"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
 
         String disable = """
@@ -278,10 +278,10 @@ class AdminShopTest {
             .contentType("application/json").content(brandEdit.toString())).andExpect(status().isOk()));
         mvc.perform(get(target).header("Authorization", reader))
             .andExpect(status().isOk()).andExpect(jsonPath("$.brandIpId").value(brandId))
-            .andExpect(jsonPath("$.brandIpCode").value(newCode)).andExpect(jsonPath("$.ipCode").value("SHAOXING-GUIHUA"));
+            .andExpect(jsonPath("$.brandIpCode").value(newCode)).andExpect(jsonPath("$.ipCode").value("ZJ-SX-GUIHUA"));
         mvc.perform(get(ADMIN + "/" + legacyId).header("Authorization", reader))
             .andExpect(status().isOk()).andExpect(jsonPath("$.resolvedBrandIpId").value(org.hamcrest.Matchers.nullValue()));
-        mvc.perform(get(ADMIN).header("Authorization", reader).param("brandIpId", brandId).param("ipCode", "SHAOXING-GUIHUA"))
+        mvc.perform(get(ADMIN).header("Authorization", reader).param("brandIpId", brandId).param("ipCode", "ZJ-SX-GUIHUA"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
 
         var ordinaryOldClient = (ObjectNode) mapper.readTree(write(linkedId, 2, true));
@@ -289,7 +289,7 @@ class AdminShopTest {
         mvc.perform(put(target).header("Authorization", editor).contentType("application/json").content(ordinaryOldClient.toString()))
             .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(3))
             .andExpect(jsonPath("$.enabled").value(false)).andExpect(jsonPath("$.brandIpId").value(brandId))
-            .andExpect(jsonPath("$.brandIpCode").value(newCode)).andExpect(jsonPath("$.ipCode").value("SHAOXING-GUIHUA"));
+            .andExpect(jsonPath("$.brandIpCode").value(newCode)).andExpect(jsonPath("$.ipCode").value("ZJ-SX-GUIHUA"));
         mvc.perform(delete(brandRoot + "/" + brandId).header("Authorization", editor)
             .param("expectedVersion", renamed.path("draftVersion").asText()))
             .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("BRAND_IP_LINKED_TO_SHOP_PRODUCTS"));
@@ -306,7 +306,7 @@ class AdminShopTest {
         String replacementId = replacement.path("id").asText();
         assertThat(replacementId).isNotEqualTo(brandId);
         mvc.perform(get(target).header("Authorization", reader))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.brandIpId").value(brandId)).andExpect(jsonPath("$.ipCode").value("SHAOXING-GUIHUA"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.brandIpId").value(brandId)).andExpect(jsonPath("$.ipCode").value("ZJ-SX-GUIHUA"))
             .andExpect(jsonPath("$.brandIpCode").value(org.hamcrest.Matchers.nullValue()))
             .andExpect(jsonPath("$.resolvedBrandIpId").value(org.hamcrest.Matchers.nullValue()));
         mvc.perform(get(ADMIN).header("Authorization", reader).param("brandIpId", replacementId))

@@ -32,7 +32,14 @@ public class AdminController {
         var legacy=Map.of("path","/operations","component","Layout","redirect","/operations/content","name","Operations","meta",Map.of("title","内容运营","icon","tree"),"children",List.of(Map.of("path","content","name","Content","component","operations/content","meta",Map.of("title","其他内容管理","icon","edit"))));
         var shop=Map.of("path","/shop","component","Layout","redirect","/shop/products","name","ShopManagement","children",List.of(
             Map.of("path","products","name","ShopProducts","component","operations/products","meta",Map.of("title","商品管理","icon","shopping"))));
-        return Map.of("code",200,"data",List.of(brand,shop,legacy));
+        var routes=new ArrayList<Object>(List.of(brand,shop));
+        if (identity.has("adoption:read")) {
+            routes.add(Map.of("path","/adoptions","component","Layout","redirect","/adoptions/users","name","AdoptionOps","meta",Map.of("title","用户与编码","icon","user"),"children",List.of(
+                Map.of("path","users","name","AdoptionUsers","component","operations/adoptionUsers","meta",Map.of("title","用户管理","icon","user")),
+                Map.of("path","birds","name","AdoptionBirds","component","operations/adoptionBirds","meta",Map.of("title","领养码管理","icon","guide")))));
+        }
+        routes.add(legacy);
+        return Map.of("code",200,"data",routes);
     }
     @GetMapping("/admin/v1/accounts") public Object accounts(){return identity.accounts();}
     @GetMapping("/admin/v1/accounts/{id}") public Object account(@PathVariable long id){return identity.account(id);}

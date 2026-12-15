@@ -81,6 +81,7 @@ public class AdminIdentityService implements AdminAccess {
         return users.selectUserById(ids.getFirst());
     }
     private Set<String> permissions(SysUser user){return new HashSet<>(menus.selectMenuPermsByUserId(user.getUserId()));}
+    public boolean has(String permission){return permissions(current()).contains(permission);}
     public Actor require(String permission) {
         SysUser user=current();
         if(!permissions(user).contains(permission))throw error(HttpStatus.FORBIDDEN,"ADMIN_PERMISSION_DENIED");

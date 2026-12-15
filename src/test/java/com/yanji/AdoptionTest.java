@@ -34,12 +34,17 @@ class AdoptionTest {
   mvc.perform(get("/bird/v1/auth/session").header("Authorization",a)).andExpect(status().isOk()).andExpect(jsonPath("$.username").value("adopt_a"));
   registration.logout(a);mvc.perform(get("/bird/v1/auth/session").header("Authorization",a)).andExpect(status().isUnauthorized());
  }
- @Test void sameEntityHasIndependentAccountsAndOneWelcomePerAccount(){
-  var first=registration.adopt(a,bird,key(),"湖小叽");var other=registration.adopt(b,bird,key(),"黄团子");
+ @Test void singleActiveOwnerPerBirdAndOneWelcomePerAccount(){
+  var first=registration.adopt(a,bird,key(),"湖小叽");
   assertThat(first.bound()).isTrue();assertThat(first.eggStatus()).isEqualTo("HATCHED");assertThat(first.hatchedAt()).isNotNull();
-  assertThat(first.bindingId()).isNotEqualTo(other.bindingId());
-  assertThat(registration.mine(a).getFirst().name()).isEqualTo("湖小叽");assertThat(registration.mine(b).getFirst().name()).isEqualTo("黄团子");
-  assertThat(points.wallet(a).balance()).isEqualTo(5);assertThat(points.wallet(b).balance()).isEqualTo(5);
+  assertThatThrownBy(()->registration.adopt(b,bird,key(),"黄团子"))
+      .isInstanceOf(RegistrationService.Failure.class)
+      .extracting("code").isEqualTo("BIRD_ALREADY_ADOPTED");
+  assertThat(registration.binding(b,bird).bound()).isFalse();
+  assertThat(registration.binding(b,bird).adoptedByOther()).isTrue();
+  assertThat(registration.mine(a).getFirst().name()).isEqualTo("湖小叽");
+  assertThat(registration.mine(b)).isEmpty();
+  assertThat(points.wallet(a).balance()).isEqualTo(5);assertThat(points.wallet(b).balance()).isEqualTo(0);
   registration.adopt(a,second,key(),"另一只");assertThat(points.wallet(a).balance()).isEqualTo(5);
   assertThat(points.history(a,Long.MAX_VALUE)).singleElement().satisfies(e->assertThat(e.operation()).isEqualTo("WELCOME"));
  }
@@ -57,10 +62,10 @@ class AdoptionTest {
   assertThat(registration.adopt(a,bird,request,"🐤🐤🐤🐤🐤🐤").bindingId()).isEqualTo(first.bindingId());
   assertThatThrownBy(()->registration.adopt(a,second,request,"其他鸟")).isInstanceOf(RegistrationService.Failure.class);
   assertThatThrownBy(()->registration.adopt(a,second,key(),"🐤🐤🐤🐤🐤🐤🐤")).isInstanceOf(RegistrationService.Failure.class);
-  registration.adopt(b,bird,key(),"另一位");
+  registration.adopt(b,second,key(),"另一位");
   jdbc.update("INSERT INTO user_skin(user_id,skin_id,unlocked_at) VALUES(?,?,CURRENT_TIMESTAMP)",registration.userId(a),"lake_glow");
   points.equip(a,bird,"lake_glow");assertThat(points.outfits(a).getFirst().skinId()).isEqualTo("lake_glow");assertThat(points.outfits(b).getFirst().skinId()).isNull();
-  assertThatThrownBy(()->points.equip(b,bird,"lake_glow")).isInstanceOf(RegistrationService.Failure.class);
+  assertThatThrownBy(()->points.equip(b,second,"lake_glow")).isInstanceOf(RegistrationService.Failure.class);
   assertThat(jdbc.queryForObject("SELECT equipped_skin_id FROM bird WHERE id=?",String.class,bird)).isNull();
  }
 }

@@ -31,7 +31,21 @@ class AdminMigrationTest {
         db.update("INSERT INTO auth_session(token_hash,user_id,expires_at) VALUES(?,?,TIMESTAMP '2030-01-01 00:00:00')",token,u);
         db.update("INSERT INTO user_skin(user_id,skin_id,unlocked_at) VALUES(?,'lake_glow',CURRENT_TIMESTAMP)",u);
         var tables=List.of("app_user","bird","bird_binding","pet_state","auth_session","user_skin");var before=new LinkedHashMap<String,Object>();for(String table:tables)before.put(table,db.queryForList("SELECT * FROM "+table));
-        Flyway.configure().dataSource(ds).load().migrate();for(String table:tables)assertThat(db.queryForList("SELECT * FROM "+table)).as(table).isEqualTo(before.get(table));
+        Flyway.configure().dataSource(ds).load().migrate();
+        for (String table : tables) {
+            var rows = db.queryForList("SELECT * FROM " + table);
+            if (table.equals("bird_binding")) {
+                assertThat(rows).hasSize(1);
+                var row = rows.getFirst();
+                assertThat(row.remove("active_bird_id")).isEqualTo(b);
+                for (String column : List.of("released_at", "release_request_id", "diary_character_id")) {
+                    assertThat(row).containsKey(column);
+                    assertThat(row.remove(column)).isNull();
+                }
+            }
+            assertThat(rows).as(table).isEqualTo(before.get(table));
+        }
+        assertThat(db.queryForObject("SELECT id FROM bird_binding_history WHERE binding_id=? AND user_id=? AND bird_id=? AND released_at IS NULL",String.class,p,u,b)).isEqualTo(p);
         assertThat(db.queryForObject("SELECT COUNT(*) FROM sys_user",Integer.class)).isZero();assertThat(db.queryForObject("SELECT COUNT(*) FROM wardrobe_entitlement",Integer.class)).isZero();
         assertThat(db.queryForObject("SELECT COUNT(*) FROM pet_spark",Integer.class)).isZero();
         assertThat(db.queryForObject("SELECT COUNT(*) FROM pet_spark_day",Integer.class)).isZero();

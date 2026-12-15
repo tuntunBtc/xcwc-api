@@ -117,7 +117,7 @@ class PetDiaryTest {
             assertThat(day.unreadCount()).isEqualTo(1);
             String letterId = day.letters().getFirst().id();
             String otherAuth = newAccount();
-            String otherPet = adopt(otherAuth, bird);
+            String otherPet = adopt(otherAuth, users.provision().id());
             diaries.ensureToday(otherAuth, otherPet);
 
             mvc.perform(get(resource() + "/" + date).header("Authorization", otherAuth))

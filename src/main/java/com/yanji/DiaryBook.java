@@ -42,7 +42,7 @@ class DiaryBooks {
             var roles = db.queryForList("""
                 SELECT bb.diary_character_id FROM bird_binding bb
                 LEFT JOIN content_entity e ON e.bird_id=bb.bird_id
-                WHERE bb.id=? AND bb.user_id=? AND bb.diary_character_id IS NOT NULL
+                WHERE bb.id=? AND bb.user_id=? AND bb.released_at IS NULL AND bb.diary_character_id IS NOT NULL
                   AND (bb.diary_character_id=? OR e.character_id=?)
                 """, String.class, pet, user, character, character);
             if (roles.isEmpty()) throw fail(HttpStatus.NOT_FOUND, "PET_NOT_FOUND");

@@ -23,8 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class AdminShopService {
-    private static final List<City> CITIES = List.of(new City("HANGZHOU", "杭州"), new City("SUZHOU", "苏州"),
-        new City("SHAOXING", "绍兴"), new City("TAIZHOU", "台州"), new City("LUOYANG", "洛阳"));
+    private static final List<City> CITIES = List.of(new City("ZJ-HZ", "杭州"), new City("JS-SZ", "苏州"),
+        new City("ZJ-SX", "绍兴"), new City("ZJ-TZ", "台州"), new City("HA-LY", "洛阳"),
+        new City("AH-HS", "黄山"), new City("JS-YZ", "扬州"));
 
     record IpOption(String code, String name, String cityCode, String brandIpId) {}
 

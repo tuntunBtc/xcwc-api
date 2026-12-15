@@ -4,13 +4,13 @@
     {
       "id": "hangzhou-xihu",
       "title": "西湖小鸟毛绒",
-      "cityCode": "hangzhou",
+      "cityCode": "zj-hz",
       "cityName": "杭州",
       "remark": "互动发声毛绒玩偶",
-      "price": 79,
+      "price": 71.9,
       "coverImageUrl": "/assets/shop/products/hangzhou-xihu/cover-480.c0a88c859a03.webp",
       "detailImageUrl": "/assets/shop/products/hangzhou-xihu/detail-optimized.6f9fcd2fc201.webp",
-      "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
+      "purchaseUrl": "https://item.taobao.com/item.htm?id=1046998555990",
       "sortOrder": 10,
       "enabled": true,
       "coverCrop": {
@@ -31,18 +31,22 @@
         "width": 0.8398058252427184,
         "height": 0.07751937984496124
       },
-      "ipCode": "HANGZHOU-XIHU"
+      "ipCode": "ZJ-HZ-XIHU",
+      "originalPrice": 79,
+      "badge": "热销 TOP",
+      "sales": 2000,
+      "description": "正版杭州文创西湖小黄莺（喜报佳音佳莺鸟），互动发声毛绒玩偶，支持趣味学舌。"
     },
     {
       "id": "hangzhou-guihua",
       "title": "桂花小鸟",
-      "cityCode": "hangzhou",
+      "cityCode": "zj-hz",
       "cityName": "杭州",
       "remark": "互动发声毛绒玩偶",
-      "price": 79,
+      "price": 71.9,
       "coverImageUrl": "/assets/shop/products/import-20261103-30901/cover-480.ec56e2ccffd8.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30901/detail-optimized.594a444d9c50.webp",
-      "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
+      "purchaseUrl": "https://item.taobao.com/item.htm?id=1086450777362",
       "sortOrder": 20,
       "enabled": true,
       "coverCrop": {
@@ -69,18 +73,22 @@
         "width": 0.08495145631067962,
         "height": 0.04521963824289406
       },
-      "ipCode": "HANGZHOU-GUIHUA"
+      "ipCode": "ZJ-HZ-GUIHUA",
+      "originalPrice": 79,
+      "badge": "杭州热点",
+      "sales": 300,
+      "description": "官方正版杭州热点榜桂花鸟，杭州日报文旅联名毛绒玩偶，互动发声趣味学舌。"
     },
     {
       "id": "suzhou-fengyin",
       "title": "枫音雀",
-      "cityCode": "suzhou",
+      "cityCode": "js-sz",
       "cityName": "苏州",
       "remark": "互动发声毛绒玩偶",
-      "price": 79,
+      "price": 78.9,
       "coverImageUrl": "/assets/shop/products/import-20261103-30904/cover-480.a88b0d1e2cf3.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30904/detail-optimized.e739ce12fa61.webp",
-      "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
+      "purchaseUrl": "https://item.taobao.com/item.htm?id=1098829295767",
       "sortOrder": 30,
       "enabled": true,
       "coverCrop": {
@@ -107,12 +115,16 @@
         "width": 0.08495145631067962,
         "height": 0.04487179487179487
       },
-      "ipCode": "SUZHOU-FENGYIN"
+      "ipCode": "JS-SZ-FENGYIN",
+      "originalPrice": 79,
+      "badge": "秋季限定",
+      "sales": 14,
+      "description": "正版文创枫音雀园林小鸟，秋季限定毛绒玩偶，支持趣味学舌与互动发声。"
     },
     {
       "id": "luoyang-qingyu",
       "title": "青羽鸾鸟",
-      "cityCode": "luoyang",
+      "cityCode": "ha-ly",
       "cityName": "洛阳",
       "remark": "互动发声毛绒玩偶",
       "price": 79,
@@ -120,7 +132,7 @@
       "detailImageUrl": "/assets/shop/products/import-20261103-30899/detail-optimized.78686458d251.webp",
       "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
       "sortOrder": 40,
-      "enabled": true,
+      "enabled": false,
       "coverCrop": {
         "left": 0,
         "top": 0,
@@ -145,19 +157,19 @@
         "width": 0.08495145631067962,
         "height": 0.04521963824289406
       },
-      "ipCode": "LUOYANG-QINGYU"
+      "ipCode": "HA-LY-QINGYU"
     },
     {
       "id": "hangzhou-hehua",
       "title": "荷花鸟",
-      "cityCode": "hangzhou",
+      "cityCode": "zj-hz",
       "cityName": "杭州",
       "remark": "互动发声毛绒玩偶",
       "price": 79,
       "coverImageUrl": "/assets/shop/products/import-20261103-30890/cover-480.df225746b34b.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30890/detail-optimized.681a6e3c672b.webp",
       "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
-      "enabled": true,
+      "enabled": false,
       "coverCrop": {
         "left": 0,
         "top": 0,
@@ -183,19 +195,19 @@
         "height": 0.05317769130998703
       },
       "sortOrder": 50,
-      "ipCode": "HANGZHOU-HEHUA"
+      "ipCode": "ZJ-HZ-HEHUA"
     },
     {
       "id": "hangzhou-jiangnan-lingyu",
       "title": "江南灵羽",
-      "cityCode": "hangzhou",
+      "cityCode": "zj-hz",
       "cityName": "杭州",
       "remark": "互动发声毛绒玩偶",
       "price": 79,
       "coverImageUrl": "/assets/shop/products/import-20261103-30891/cover-480.75686fcd2884.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30891/detail-optimized.e27bab71770a.webp",
       "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
-      "enabled": true,
+      "enabled": false,
       "coverCrop": {
         "left": 0,
         "top": 0,
@@ -221,19 +233,19 @@
         "height": 0.053246753246753244
       },
       "sortOrder": 60,
-      "ipCode": "HANGZHOU-JIANGNAN-LINGYU"
+      "ipCode": "ZJ-HZ-JIANGNAN-LINGYU"
     },
     {
       "id": "hangzhou-dingsheng-pengpeng",
       "title": "定胜鹏鹏鸟",
-      "cityCode": "hangzhou",
+      "cityCode": "zj-hz",
       "cityName": "杭州",
       "remark": "互动发声毛绒玩偶",
       "price": 79,
       "coverImageUrl": "/assets/shop/products/import-20261103-30892/cover-480.61d0a6cc2554.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30892/detail-optimized.48f9c4327ffd.webp",
       "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
-      "enabled": true,
+      "enabled": false,
       "coverCrop": {
         "left": 0,
         "top": 0,
@@ -259,18 +271,18 @@
         "height": 0.05764411027568922
       },
       "sortOrder": 70,
-      "ipCode": "HANGZHOU-DINGSHENG-PENGPENG"
+      "ipCode": "ZJ-HZ-DINGSHENG-PENGPENG"
     },
     {
       "id": "taizhou-jianke",
       "title": "剑客小鸟",
-      "cityCode": "taizhou",
+      "cityCode": "zj-tz",
       "cityName": "台州",
       "remark": "互动发声毛绒玩偶",
-      "price": 79,
+      "price": 78.9,
       "coverImageUrl": "/assets/shop/products/import-20261103-30893/cover-480.bff2921bfb7f.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30893/detail-optimized.a1ca16287a1e.webp",
-      "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
+      "purchaseUrl": "https://item.taobao.com/item.htm?id=1100703536267",
       "enabled": true,
       "coverCrop": {
         "left": 0,
@@ -297,19 +309,23 @@
         "height": 0.05808080808080808
       },
       "sortOrder": 80,
-      "ipCode": "TAIZHOU-JIANKE"
+      "ipCode": "ZJ-TZ-JIANKE",
+      "originalPrice": 79,
+      "badge": "侠客限定",
+      "sales": 10,
+      "description": "正版文创剑客小鸟“剑起江湖，鸟鸣山河”，互动发声毛绒玩偶，支持趣味学舌。"
     },
     {
       "id": "shaoxing-jiaoji",
       "title": "角鸡",
-      "cityCode": "shaoxing",
+      "cityCode": "zj-sx",
       "cityName": "绍兴",
       "remark": "互动发声毛绒玩偶",
       "price": 79,
       "coverImageUrl": "/assets/shop/products/import-20261103-30894/cover-480.f3c0e2499f90.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30894/detail-optimized.5624b9504ded.webp",
       "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
-      "enabled": true,
+      "enabled": false,
       "coverCrop": {
         "left": 0,
         "top": 0,
@@ -335,18 +351,18 @@
         "height": 0.0590823381521056
       },
       "sortOrder": 90,
-      "ipCode": "SHAOXING-JIAOJI"
+      "ipCode": "ZJ-SX-JIAOJI"
     },
     {
       "id": "hangzhou-taohua",
       "title": "桃花鸟",
-      "cityCode": "hangzhou",
+      "cityCode": "zj-hz",
       "cityName": "杭州",
       "remark": "互动发声毛绒玩偶",
-      "price": 79,
+      "price": 71.9,
       "coverImageUrl": "/assets/shop/products/import-20261103-30895/cover-480.d6eef758e52f.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30895/detail-optimized.c3ad8b1ab137.webp",
-      "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
+      "purchaseUrl": "https://item.taobao.com/item.htm?id=1074003688637",
       "enabled": true,
       "coverCrop": {
         "left": 0,
@@ -373,18 +389,22 @@
         "height": 0.05792488860598345
       },
       "sortOrder": 100,
-      "ipCode": "HANGZHOU-TAOHUA"
+      "ipCode": "ZJ-HZ-TAOHUA",
+      "originalPrice": 79,
+      "badge": "樱花粉",
+      "sales": 500,
+      "description": "正版杭州文创皋亭山桃花鸟，樱花粉毛绒玩偶，支持趣味学舌与互动发声。"
     },
     {
       "id": "hangzhou-taozhi-cuiniao",
       "title": "桃枝翠鸟",
-      "cityCode": "hangzhou",
+      "cityCode": "zj-hz",
       "cityName": "杭州",
       "remark": "互动发声毛绒玩偶",
-      "price": 79,
+      "price": 61.9,
       "coverImageUrl": "/assets/shop/products/import-20261103-30896/cover-480.e51d6b8c2d4b.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30896/detail-optimized.af8bf327c5da.webp",
-      "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
+      "purchaseUrl": "https://item.taobao.com/item.htm?id=1071086027891",
       "enabled": true,
       "coverCrop": {
         "left": 0,
@@ -411,19 +431,23 @@
         "height": 0.051513200257566
       },
       "sortOrder": 110,
-      "ipCode": "HANGZHOU-TAOZHI-CUINIAO"
+      "ipCode": "ZJ-HZ-TAOZHI-CUINIAO",
+      "originalPrice": 79,
+      "badge": "德寿宫",
+      "sales": 35,
+      "description": "正版杭州文创德寿宫晓得鸟（小德鸟/桃枝翠鸟），互动发声毛绒玩偶，支持趣味学舌。"
     },
     {
       "id": "hangzhou-dongpo",
       "title": "东坡鸟",
-      "cityCode": "hangzhou",
+      "cityCode": "zj-hz",
       "cityName": "杭州",
       "remark": "互动发声毛绒玩偶",
       "price": 79,
       "coverImageUrl": "/assets/shop/products/import-20261103-30897/cover-480.7cb3b71f981e.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30897/detail-optimized.69e47cb2cff2.webp",
       "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
-      "enabled": true,
+      "enabled": false,
       "coverCrop": {
         "left": 0,
         "top": 0,
@@ -449,18 +473,18 @@
         "height": 0.04521963824289406
       },
       "sortOrder": 120,
-      "ipCode": "HANGZHOU-DONGPO"
+      "ipCode": "ZJ-HZ-DONGPO"
     },
     {
       "id": "hangzhou-aiqing",
       "title": "爱情鸟",
-      "cityCode": "hangzhou",
+      "cityCode": "zj-hz",
       "cityName": "杭州",
       "remark": "互动发声毛绒玩偶",
-      "price": 79,
+      "price": 65.9,
       "coverImageUrl": "/assets/shop/products/import-20261103-30898/cover-480.81d8c6343a44.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30898/detail-optimized.afdc26d75e2c.webp",
-      "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
+      "purchaseUrl": "https://item.taobao.com/item.htm?id=1017398965281",
       "enabled": true,
       "coverCrop": {
         "left": 0,
@@ -487,19 +511,23 @@
         "height": 0.04521963824289406
       },
       "sortOrder": 130,
-      "ipCode": "HANGZHOU-LOVE"
+      "ipCode": "ZJ-HZ-LOVE",
+      "originalPrice": 79,
+      "badge": "宋画限定",
+      "sales": 200,
+      "description": "正版花港观鱼爱情鸟（七夕相思鸟），杭州文创宋画宋鸟毛绒玩偶，支持互动发声。"
     },
     {
       "id": "suzhou-zhufeng",
       "title": "竹风雀",
-      "cityCode": "suzhou",
+      "cityCode": "js-sz",
       "cityName": "苏州",
       "remark": "互动发声毛绒玩偶",
       "price": 79,
       "coverImageUrl": "/assets/shop/products/import-20261103-30900/cover-480.0aa6d8324634.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30900/detail-optimized.051603cc155a.webp",
       "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
-      "enabled": true,
+      "enabled": false,
       "coverCrop": {
         "left": 0,
         "top": 0,
@@ -525,19 +553,19 @@
         "height": 0.04521963824289406
       },
       "sortOrder": 140,
-      "ipCode": "SUZHOU-ZHUFENG"
+      "ipCode": "JS-SZ-ZHUFENG"
     },
     {
       "id": "suzhou-30903",
       "title": "苏州小鸟毛绒",
-      "cityCode": "suzhou",
+      "cityCode": "js-sz",
       "cityName": "苏州",
       "remark": "互动发声毛绒玩偶",
       "price": 79,
       "coverImageUrl": "/assets/shop/products/import-20261103-30903/cover-480.b94a01008c3d.webp",
       "detailImageUrl": "/assets/shop/products/import-20261103-30903/detail-optimized.c985d7823b9a.webp",
       "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
-      "enabled": true,
+      "enabled": false,
       "coverCrop": {
         "left": 0,
         "top": 0,
@@ -563,18 +591,18 @@
         "height": 0.04487179487179487
       },
       "sortOrder": 150,
-      "ipCode": "SUZHOU-XIAONIAO"
+      "ipCode": "JS-SZ-XIAONIAO"
     },
     {
       "id": "hangzhou-baitou-gaojie",
       "title": "白头高洁",
-      "cityCode": "hangzhou",
+      "cityCode": "zj-hz",
       "cityName": "杭州",
       "remark": "互动发声毛绒玩偶",
-      "price": 79,
+      "price": 64.9,
       "coverImageUrl": "/assets/shop/products/hangzhou-baitou-gaojie/cover-480.0e47e6faeb70.webp",
       "detailImageUrl": "/assets/shop/products/hangzhou-baitou-gaojie/detail-optimized.cddfbd200347.webp",
-      "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
+      "purchaseUrl": "https://item.taobao.com/item.htm?id=1043624240393",
       "sortOrder": 160,
       "enabled": true,
       "coverCrop": {
@@ -601,12 +629,16 @@
         "width": 0.0837438424,
         "height": 0.0478036176
       },
-      "ipCode": "HANGZHOU-BAITOU-GAOJIE"
+      "ipCode": "ZJ-HZ-BAITOU-GAOJIE",
+      "originalPrice": 79,
+      "badge": "名画宋鸟",
+      "sales": 200,
+      "description": "正版杭州文创名画宋鸟白头鹎（白头高洁），创意发声毛绒玩偶。"
     },
     {
       "id": "hangzhou-jigong",
       "title": "济公小鸟",
-      "cityCode": "hangzhou",
+      "cityCode": "zj-hz",
       "cityName": "杭州",
       "remark": "互动发声毛绒玩偶",
       "price": 79,
@@ -614,7 +646,7 @@
       "detailImageUrl": "/assets/shop/products/hangzhou-jigong/detail-optimized.6a6e782c8bdf.webp",
       "purchaseUrl": "https://e.tb.cn/h.jTRBezgACJi6VEn?tk=fD1ETztXxx7",
       "sortOrder": 170,
-      "enabled": true,
+      "enabled": false,
       "coverCrop": {
         "left": 0,
         "top": 0,
@@ -639,7 +671,61 @@
         "width": 0.0837438424,
         "height": 0.0478036176
       },
-      "ipCode": "HANGZHOU-JIGONG"
+      "ipCode": "ZJ-HZ-JIGONG"
+    },
+    {
+      "id": "hangzhou-xueyanque",
+      "title": "雪雁雀",
+      "cityCode": "zj-hz",
+      "cityName": "杭州",
+      "remark": "互动发声毛绒玩偶",
+      "description": "正版杭州文创冬季限定雪雁雀毛绒玩偶，支持趣味学舌与互动发声。",
+      "price": 78.9,
+      "originalPrice": 79,
+      "badge": "冬季限定",
+      "sales": 7,
+      "coverImageUrl": "/assets/shop/products/hangzhou-xueyanque/cover-480.40c9c5701428.webp",
+      "detailImageUrl": "/assets/shop/products/hangzhou-xueyanque/detail-optimized.b000f7ce732d.webp",
+      "purchaseUrl": "https://item.taobao.com/item.htm?id=1098837783253",
+      "sortOrder": 180,
+      "enabled": true,
+      "ipCode": "ZJ-HZ-XUEYANQUE"
+    },
+    {
+      "id": "taizhou-qijiajun",
+      "title": "戚家军小鸟",
+      "cityCode": "zj-tz",
+      "cityName": "台州",
+      "remark": "互动发声毛绒玩偶",
+      "description": "正版文创戚家军小鸟“小小戚家军，威风守山河”，支持趣味学舌与互动发声。",
+      "price": 78.9,
+      "originalPrice": 79,
+      "badge": "文创限定",
+      "sales": 12,
+      "coverImageUrl": "/assets/shop/products/taizhou-qijiajun/cover-480.dbbbdee17c9f.webp",
+      "detailImageUrl": "/assets/shop/products/taizhou-qijiajun/detail-optimized.58549be4344f.webp",
+      "purchaseUrl": "https://item.taobao.com/item.htm?id=1100702900279",
+      "sortOrder": 190,
+      "enabled": true,
+      "ipCode": "ZJ-TZ-QJJ"
+    },
+    {
+      "id": "hangzhou-lihua-chunyan",
+      "title": "梨花春燕",
+      "cityCode": "zj-hz",
+      "cityName": "杭州",
+      "remark": "动态发声毛绒玩偶",
+      "description": "薪承梨花春燕图限定文创小鸟，支持动态发声，灵感源自宋画经典。",
+      "price": 68.9,
+      "originalPrice": 79,
+      "badge": "宋画限定",
+      "sales": 8,
+      "coverImageUrl": "/assets/shop/products/hangzhou-lihua-chunyan/cover-480.2b9017376fc4.webp",
+      "detailImageUrl": "/assets/shop/products/hangzhou-lihua-chunyan/detail-optimized.f6f66bd97b29.webp",
+      "purchaseUrl": "https://item.taobao.com/item.htm?id=1055593132719",
+      "sortOrder": 200,
+      "enabled": true,
+      "ipCode": "ZJ-HZ-LIHUA-CHUNYAN"
     }
   ],
   "banners": [

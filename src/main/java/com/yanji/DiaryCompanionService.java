@@ -43,7 +43,7 @@ class DiaryCompanionService {
             FROM bird_binding bb
             LEFT JOIN content_entity m ON m.bird_id=bb.bird_id AND bb.diary_character_id IS NULL
             LEFT JOIN character_diary_companion c ON c.user_id=bb.user_id AND c.character_id=bb.diary_character_id AND c.pet_id=bb.id
-            WHERE bb.id>? ORDER BY bb.id LIMIT ?
+            WHERE bb.id>? AND bb.released_at IS NULL ORDER BY bb.id LIMIT ?
             """, (r,n) -> new Binding(new DiaryBook(r.getString(1), r.getString(2), r.getString(3)),
                 r.getTimestamp(4).toInstant(), r.getTimestamp(5) != null, r.getString(6)), cursor.binding(), BATCH);
         for (var row : bindings) {
@@ -130,7 +130,7 @@ class DiaryCompanionService {
 
     private boolean eligible(DiaryBook book) {
         if (book.pet().isEmpty()) return !enrollment.hasDiaryBinding(book);
-        return !db.queryForList("SELECT id FROM bird_binding WHERE user_id=? AND diary_character_id=? AND id=? FOR UPDATE",
+        return !db.queryForList("SELECT id FROM bird_binding WHERE user_id=? AND diary_character_id=? AND id=? AND released_at IS NULL FOR UPDATE",
                 String.class, book.user(), book.character(), book.pet()).isEmpty();
     }
 

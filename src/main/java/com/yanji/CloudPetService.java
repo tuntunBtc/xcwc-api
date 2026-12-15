@@ -74,7 +74,7 @@ public class CloudPetService {
         return result;
     }
     private Map<String,Object> binding(String user,String pet) {
-        var rows=jdbc.queryForList("SELECT bb.*,b.active,b.bird_code FROM bird_binding bb JOIN bird b ON b.id=bb.bird_id WHERE bb.user_id=? AND bb.id=? FOR UPDATE",user,pet);
+        var rows=jdbc.queryForList("SELECT bb.*,h.id AS ownership_id,b.active,b.bird_code FROM bird_binding bb JOIN bird_binding_history h ON h.binding_id=bb.id AND h.released_at IS NULL JOIN bird b ON b.id=bb.bird_id WHERE bb.user_id=? AND bb.id=? AND bb.released_at IS NULL FOR UPDATE",user,pet);
         if(rows.isEmpty())throw fail(HttpStatus.NOT_FOUND,"PET_NOT_FOUND");
         return rows.getFirst();
     }
@@ -116,7 +116,7 @@ public class CloudPetService {
     }
     private Map<String,Object> view(String user,String pet,Map<String,Object> b,State s,Instant at) {
         var c=s.care;Map<String,Object> v=new LinkedHashMap<>();
-        v.put("petId",pet);v.put("birdId",b.get("bird_id"));v.put("birdCode",b.get("bird_code"));v.put("nickname",b.get("nickname"));
+        v.put("ownershipId",b.get("ownership_id"));v.put("petId",pet);v.put("birdId",b.get("bird_id"));v.put("birdCode",b.get("bird_code"));v.put("nickname",b.get("nickname"));
         var characters=jdbc.queryForList("SELECT character_id FROM content_entity WHERE bird_id=?",String.class,b.get("bird_id"));
         v.put("characterId",characters.isEmpty()?null:characters.getFirst());
         v.put("diaryCharacterId",b.get("diary_character_id"));
@@ -136,14 +136,14 @@ public class CloudPetService {
     }
     private void requireInitialized(String user) {
         boolean enabled=Boolean.TRUE.equals(jdbc.queryForObject("SELECT cloud_pet_enabled FROM app_user WHERE id=?",Boolean.class,user));
-        int missing=jdbc.queryForObject("SELECT COUNT(*) FROM bird_binding b LEFT JOIN pet_state s ON s.binding_id=b.id WHERE b.user_id=? AND s.binding_id IS NULL",Integer.class,user);
+        int missing=jdbc.queryForObject("SELECT COUNT(*) FROM bird_binding b LEFT JOIN pet_state s ON s.binding_id=b.id WHERE b.user_id=? AND b.released_at IS NULL AND s.binding_id IS NULL",Integer.class,user);
         if(!enabled||missing>0)throw fail(HttpStatus.CONFLICT,"CLOUD_INITIALIZATION_REQUIRED");
     }
     // Convergent account operation: retries only fill missing trusted bindings, never reset state.
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Map<String,Object> initializeAccount(String auth) {
         String user=lock(auth);Instant at=now();
-        for(String pet:jdbc.queryForList("SELECT id FROM bird_binding WHERE user_id=? ORDER BY created_at,id",String.class,user))initialize(pet,at);
+        for(String pet:jdbc.queryForList("SELECT id FROM bird_binding WHERE user_id=? AND released_at IS NULL ORDER BY created_at,id",String.class,user))initialize(pet,at);
         jdbc.update("UPDATE app_user SET cloud_pet_enabled=TRUE WHERE id=? AND cloud_pet_enabled=FALSE",user);
         return list(auth);
     }
@@ -152,7 +152,7 @@ public class CloudPetService {
         String user=lock(auth);Instant at=now();
         requireInitialized(user);
         var pets=new ArrayList<Map<String,Object>>();
-        for(String pet:jdbc.queryForList("SELECT id FROM bird_binding WHERE user_id=? ORDER BY created_at,id",String.class,user)) {
+        for(String pet:jdbc.queryForList("SELECT id FROM bird_binding WHERE user_id=? AND released_at IS NULL ORDER BY created_at,id",String.class,user)) {
             var b=binding(user,pet);pets.add(view(user,pet,b,state(pet,at),at));
         }
         return Map.of("userId",user,"serverTime",at,"items",pets,"wallet",wallet(user));
@@ -176,6 +176,22 @@ public class CloudPetService {
         var result=new LinkedHashMap<String,Object>();result.put("outcome","SUCCEEDED");result.put("created",created);
         result.put("pet",view(user,adopted.bindingId(),binding(user,adopted.bindingId()),state(adopted.bindingId(),at),at));result.put("wallet",wallet(user));
         return record(user,input.requestId(),digest,result,at);
+    }
+    public record ReleaseCommand(String requestId, String ownershipId) {}
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public Map<String,Object> release(String auth,String petId,ReleaseCommand cmd) {
+        requestId(cmd.requestId());
+        var released = users.release(auth, petId, cmd.requestId(), cmd.ownershipId());
+        var result = new LinkedHashMap<String,Object>();
+        result.put("outcome", "SUCCEEDED");
+        result.put("ownershipId", cmd.ownershipId());
+        result.put("bindingId", released.bindingId());
+        result.put("birdId", released.birdId());
+        result.put("released", released.released());
+        result.put("releasedAt", released.releasedAt());
+        result.put("replayed", released.replayed());
+        result.put("requestId", cmd.requestId());
+        return result;
     }
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Map<String,Object> act(String auth,String pet,Command cmd) {
