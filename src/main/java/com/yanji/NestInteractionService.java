@@ -12,7 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class NestInteractionService {
-    private static final Set<String> COMPANION = Set.of("awake_idle","fall_asleep","sleep_idle","wake_up","head_pat");
+    private static final Set<String> COMPANION = Set.of("awake_idle","fall_asleep","sleep_idle","wake_up");
     private final JdbcTemplate db;
     private final ContentService content;
     private final AdminAccess access;
@@ -46,7 +46,12 @@ public class NestInteractionService {
         requireRole(id,false);
         return draftView(id,snapshot(id,false));
     }
-    private View draftView(String id,Snapshot s){return new View(id,s.version(),s.published(),s.draft());}
+    private ArrayNode stripRetired(JsonNode actions) {
+        var result=(ArrayNode)content.parse("[]");
+        if(actions!=null && actions.isArray())for(var row:actions)if(!"head_pat".equals(row.path("actionCode").asText("")))result.add(row);
+        return result;
+    }
+    private View draftView(String id,Snapshot s){return new View(id,s.version(),s.published(),stripRetired(s.draft()));}
 
     @Transactional public View save(String id,Long expected,JsonNode actions) {
         var actor=access.require("brand:edit");
@@ -72,12 +77,12 @@ public class NestInteractionService {
         var live=normalize(previous.draft(),true);
         db.update("UPDATE nest_interaction_workspace SET published_version=?,published_json=? WHERE character_id=?",previous.version(),content.encode(live),id);
         content.audit(actor,"NEST_PUBLISH",id);
-        return new View(id,previous.version(),previous.version(),previous.draft());
+        return new View(id,previous.version(),previous.version(),stripRetired(previous.draft()));
     }
     public View live(String id) {
         var s=snapshot(id,false);
         if(s.live()==null || BrandIpContent.character(content.published(),id)==null)throw ContentService.failure(HttpStatus.NOT_FOUND,"NEST_NOT_PUBLISHED");
-        return new View(id,s.published(),s.published(),s.live());
+        return new View(id,s.published(),s.published(),stripRetired(s.live()));
     }
 
     public record Backgrounds(long version, JsonNode images) {}
@@ -131,6 +136,7 @@ public class NestInteractionService {
         Map<String,Asset> assets=new HashMap<>();
         for(var row:source){
             String code=row.path("actionCode").asText(""),group=row.path("group").asText("");
+            if("head_pat".equals(code))continue;
             String expectedGroup=COMPANION.contains(code)?"daily":code.matches("(eat|drink|food-[0-9a-f]{32})")?"food":
                 code.matches("(angry|emotion-[0-9a-f]{32})")?"emotion":null;
             if(!group.equals(expectedGroup)||!codes.add(code))throw invalid("NEST_ACTION_CODE_INVALID");

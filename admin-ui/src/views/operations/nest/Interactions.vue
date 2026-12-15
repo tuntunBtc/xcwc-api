@@ -43,8 +43,8 @@ import {createFrameQueue} from './frameQueue'
 import './player.css'
 const route=useRoute(),user=useUserStore()
 const birdId=String(route.params.id),endpoint='/brand-ips/'+encodeURIComponent(birdId)+'/nest-interactions'
-const builtinCodes=['awake_idle','fall_asleep','sleep_idle','wake_up','head_pat','eat','drink','angry']
-const names=['清醒待机','趴下入睡','睡眠待机','触摸唤醒','摸头回应','吃饭','喝水','生气']
+const builtinCodes=['awake_idle','fall_asleep','sleep_idle','wake_up','eat','drink','angry']
+const names=['清醒待机','趴下入睡','睡眠待机','触摸唤醒','吃饭','喝水','生气']
 const groups=[{id:'daily',name:'日常陪伴'},{id:'food',name:'饮食照料',short:'饮食'},{id:'emotion',name:'情绪表达',short:'情绪'}]
 const edges=[{key:'firstFrame',edge:'first',name:'首帧'},{key:'lastFrame',edge:'last',name:'尾帧'}]
 const editable=canBrand('edit'),uploadable=editable && user.permissions.includes('content:edit')
@@ -68,8 +68,8 @@ function mediaPath(url) {
     return /^\/(?:test\/)?bird\/v1\/oss\/uploads\/[0-9a-f]{32}\.(?:mp4|png|jpg|jpeg|webp)$/.test(path)?path:''
   } catch {return ''}
 }
-const base=()=>builtinCodes.map((code,i)=>blank(code,names[i],i<5?'daily':i<7?'food':'emotion'))
-const arrange=rows=>[...base().map(a=>rows.find(r=>r.actionCode===a.actionCode)||a),...rows.filter(a=>!builtinCodes.includes(a.actionCode))]
+const base=()=>builtinCodes.map((code,i)=>blank(code,names[i],i<4?'daily':i<6?'food':'emotion'))
+const arrange=rows=>[...base().map(a=>rows.find(r=>r.actionCode===a.actionCode)||a),...rows.filter(a=>!builtinCodes.includes(a.actionCode) && a.actionCode!=='head_pat')]
 const actions=ref([]),bird=ref(),version=ref(0),published=ref(0),loading=ref(false),loaded=ref(false),status=ref(''),error=ref(''),dirty=ref(false),saving=ref(false),processing=ref(false),publishing=ref(false),conflict=ref(false),recovery=ref(null)
 const busy=computed(()=>processing.value || publishing.value || saving.value)
 const fileInput=ref(),monitor=ref(),previewOpen=ref(false),previewUrl=ref(''),previewTitle=ref(''),previewMuted=ref(false),libraryOpen=ref(false)
@@ -83,7 +83,7 @@ function refreshPlayer(){
   player?.destroy()
   if(!monitor.value || gone)return
   const rows=actions.value
-  player=createNestPlayer(monitor.value,{birdId,title:bird.value.name,actionCodes:rows.map(a=>a.actionCode),resolveClip:(id,code)=>id===birdId && mediaPath(rows.find(a=>a.actionCode===code && a.enabled)?.videoUrl) || null,soundEnabled:rows.map(a=>a.sound),extraActions:rows.slice(8).map((a,i)=>({slot:i+8,label:a.name,group:a.group}))})
+  player=createNestPlayer(monitor.value,{birdId,title:bird.value.name,actionCodes:rows.map(a=>a.actionCode),resolveClip:(id,code)=>id===birdId && mediaPath(rows.find(a=>a.actionCode===code && a.enabled)?.videoUrl) || null,resolvePoster:(id,code)=>id===birdId && mediaPath(rows.find(a=>a.actionCode===code && a.enabled)?.firstFrameUrl) || null,soundEnabled:rows.map(a=>a.sound),extraActions:rows.slice(7).map((a,i)=>({slot:i+7,label:a.name,group:a.group}))})
 }
 async function load(){
   if(loading.value)return

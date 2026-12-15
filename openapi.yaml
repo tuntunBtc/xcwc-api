@@ -4451,7 +4451,7 @@ components:
       type: object
       required: [actionCode, name, group, enabled, sound]
       properties:
-        actionCode: {type: string, description: '固定编码 awake_idle、fall_asleep、sleep_idle、wake_up、head_pat、eat、drink、angry，或 food-/emotion- 加 32 位小写十六进制 ID'}
+        actionCode: {type: string, description: '固定编码 awake_idle、fall_asleep、sleep_idle、wake_up、eat、drink、angry，或 food-/emotion- 加 32 位小写十六进制 ID'}
         name: {type: string, maxLength: 20}
         group: {type: string, enum: [daily, food, emotion]}
         enabled: {type: boolean}
