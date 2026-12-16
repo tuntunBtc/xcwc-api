@@ -64,6 +64,7 @@ public class BrandIpService {
         out.put("city",displayCity(city));
         out.put("cityCode",cityCode==null?brand.path("cityCode").asText():cityCode);
         out.put("coverAssetId",brand.path("coverAssetId").asText());
+        out.put("turnaroundAssetId",brand.path("turnaroundAssetId").asText(null));
         out.put("backgroundAssetId",r.path("backgroundAssetId").asText(null));
         out.put("status",released==null?"new":released.path("adoptionEnabled").asBoolean()?"listed":"delisted");
         out.put("dirty",released==null||!normalizedForComparison(doc,id).equals(normalizedForComparison(live,id)));
@@ -119,7 +120,7 @@ public class BrandIpService {
     }
     private void write(JsonNode d){String value=content.encode(d);if(value.length()>2000000)throw ContentRules.fail("CONTENT_TOO_LARGE");db.update("UPDATE content_workspace SET draft=?,version=version+1 WHERE id=1",value);}
     private void apply(ObjectNode d,JsonNode live,String id,JsonNode input,boolean creating){
-        ContentRules.fields(input,"name","description","city","coverAssetId","backgroundAssetId","expressions","code","animation");var r=(ObjectNode)role(d,id);var l=(ObjectNode)look(d,r);
+        ContentRules.fields(input,"name","description","city","coverAssetId","turnaroundAssetId","backgroundAssetId","expressions","code","animation");var r=(ObjectNode)role(d,id);var l=(ObjectNode)look(d,r);
         if(input.has("backgroundAssetId")){
             var background=input.get("backgroundAssetId");
             if(background.isNull()){
@@ -163,11 +164,23 @@ public class BrandIpService {
             if(cityCode.isBlank())cityCode="city_"+RegistrationService.digest(city).substring(0,15);
         }
         String previousCover=previousBrand.path("coverAssetId").asText();
+        String previousTurnaround=previousBrand.path("turnaroundAssetId").asText("");
         var b=r.putObject("brand");b.put("cityName",city).put("cityCode",cityCode);
         String cover=previousCover;
         String requestedCover=input.path("coverAssetId").asText("");
         if(!requestedCover.isEmpty()){ContentRules.asset(input.get("coverAssetId"),new HashSet<>());content.assetRow(requestedCover);}
         b.put("coverAssetId",requestedCover.isEmpty()?cover:requestedCover);
+        if(input.has("turnaroundAssetId")){
+            var turnaround=input.get("turnaroundAssetId");
+            if(!turnaround.isNull()&&!turnaround.asText("").isEmpty()){
+                ContentRules.asset(turnaround,new HashSet<>());
+                var asset=content.assetRow(turnaround.asText());
+                if(!Set.of("image/png","image/jpeg","image/webp").contains(Objects.toString(asset.get("mime"),"")))throw ContentRules.fail("ASSET_TYPE_MISMATCH");
+                b.put("turnaroundAssetId",turnaround.asText());
+            }
+        }else if(!previousTurnaround.isEmpty()){
+            b.put("turnaroundAssetId",previousTurnaround);
+        }
         if(input.has("expressions")){
             var entries=ContentRules.array(input,"expressions",10);
             if(entries.size()!=10)throw ContentRules.fail("EXPRESSION_STATES_REQUIRED");

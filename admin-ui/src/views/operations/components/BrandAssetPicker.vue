@@ -39,18 +39,20 @@ const props=defineProps({
   disabled:Boolean,
   kind:{type:String,default:'image'},
   sprite:Boolean,
-  background:Boolean
+  background:Boolean,
+  turnaround:Boolean
 })
 const emit=defineEmits(['update:modelValue'])
 const assets=ref([]), more=ref(true), loading=ref(false)
 const uploadOpen=ref(false), uploading=ref(false), license=ref(''), error=ref('')
 const isAudio=computed(()=>props.kind==='audio')
-const placeholder=computed(()=>isAudio.value?'不使用原声':props.background?'使用公共默认背景':props.sprite?'从素材库选择图集':'从素材库选择')
+const placeholder=computed(()=>isAudio.value?'不使用原声':props.background?'使用公共默认背景':props.turnaround?'未配置三视图（AI 合照将回退默认角色图）':props.sprite?'从素材库选择图集':'从素材库选择')
 const accept=computed(()=>isAudio.value?'.m4a,audio/mp4':'image/png,image/jpeg,image/webp')
 const uploadHint=computed(()=>{
   if(isAudio.value)return '支持单音轨 AAC/M4A，最大 10 MB。原声时长需与动画时长匹配。'
   if(props.sprite)return '支持 PNG、JPEG 和 WebP，最大 10 MB。图集按横向从左到右逐行读取。'
   if(props.background)return '支持 PNG、JPEG 和 WebP，最大 10 MB。建议使用竖版图片，小窝会等比铺满屏幕。'
+  if(props.turnaround)return '支持 PNG、JPEG 和 WebP，最大 10 MB。建议上传包含正/侧/背视角的角色三视图，供 AI 涂鸦合照参考。'
   return '支持 PNG、JPEG 和 WebP，最大 10 MB。表情可使用透明 WebP 或 PNG，并保持同一画布比例和脚底位置。'
 })
 let file=null

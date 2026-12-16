@@ -5,6 +5,7 @@
     <div class="overview"><div v-for="g in groups.slice(0,5)" :key="g.key"><b>{{doc[g.key]?.length||0}}</b><span>{{g.label}}</span></div><div><b>{{assets.length}}</b><span>素材</span></div></div>
     <el-tabs v-model="tab" @tab-change="selected=null">
       <el-tab-pane v-for="g in groups" :key="g.key" :label="g.label" :name="g.key" />
+      <el-tab-pane label="AI 生图提示词" name="aiPrompt"/>
       <el-tab-pane label="素材库" name="assets"/><el-tab-pane label="实体关联" name="entities"/><el-tab-pane label="发布历史" name="history"/><el-tab-pane v-if="can('content:audit')" label="操作记录" name="audit"/>
     </el-tabs>
     <el-alert v-if="tab==='products'" title="此处维护历史内容版本中的商品草稿。商城陈列请在商品管理中维护。"
@@ -55,6 +56,17 @@
         </el-form>
       </article><el-empty v-else description="选择左侧内容开始编辑"/>
     </section>
+    <section v-else-if="tab==='aiPrompt'" class="edit-card">
+      <div class="list-heading">
+        <div><h2>AI 涂鸦合照提示词</h2><p class="muted">用于小程序「合照打卡 → AI 涂鸦合照」。留空时使用小程序内置默认提示词；修改后点右上角「保存草稿 → 发布」即时生效，无需重新发版。</p></div>
+        <el-button :disabled="!can('content:edit')" @click="resetAiPhotoPrompt">恢复默认提示词</el-button>
+      </div>
+      <el-form label-position="top" :disabled="!can('content:edit')">
+        <el-form-item label="生图提示词正文（图一：用户实拍场景；图二：后台配置的小鸟 IP 三视图）">
+          <el-input v-model="doc.aiPhotoPrompt" type="textarea" :rows="18" maxlength="4000" show-word-limit placeholder="留空则使用默认生活日记风涂鸦提示词" @input="dirty=true"/>
+        </el-form-item>
+      </el-form>
+    </section>
     <section v-else-if="tab==='assets'" class="edit-card"><h2>素材库</h2><p class="muted">上传已优化的 PNG / JPEG，单文件不超过 10 MB；上传不会自动发布。</p><input type="file" accept="image/png,image/jpeg" :disabled="!can('content:edit')||busy" @change="upload"/><div class="asset-grid"><div v-for="a in assets" :key="a.id"><protected-image :asset-id="a.id"/><strong>{{a.original_name}}</strong><small>{{a.width}} × {{a.height}} · {{Math.ceil(a.size_bytes/1024)}} KB</small><el-button text @click="copy(a.id)">复制素材编号</el-button><el-button text @click="assetReferences(a)">查看引用</el-button><el-button text type="danger" :disabled="!can('content:edit')" @click="removeAsset(a)">移除未引用素材</el-button></div></div><el-button @click="moreAssets">加载更多</el-button></section>
     <section v-else-if="tab==='entities'" class="edit-card"><h2>实体与角色关联</h2><p class="muted">保持已发行编码、领养和进度。角色需先发布；已建立的角色关联不可直接改绑。</p><el-table :data="entities"><el-table-column prop="name" label="名称"/><el-table-column prop="id" label="实体编号"/><el-table-column prop="ip_code" label="已有 IP 编码"/><el-table-column label="角色"><template #default="{row}"><el-select v-model="row.character_id" :disabled="!!row.saved||!can('content:edit')"><el-option v-for="c in doc.characters" :key="c.id" :label="c.name" :value="c.id"/></el-select><el-button @click="mapEntity(row)" :disabled="!!row.saved||!can('content:edit')">关联</el-button></template></el-table-column></el-table><el-button @click="moreEntities">加载更多</el-button></section>
     <section v-else-if="tab==='history'" class="edit-card"><h2>发布历史</h2><el-table :data="history"><el-table-column prop="id" label="版本编号"/><el-table-column prop="created_at" label="发布时间"/><el-table-column label="操作"><template #default="{row}"><el-button @click="inspectRelease(row)">查看</el-button><el-button @click="rollback(row)" :disabled="busy||!can('content:publish')">回滚内容</el-button></template></el-table-column></el-table><el-button @click="moreHistory">加载更多</el-button></section>
@@ -72,13 +84,39 @@ const user=useUserStore();const can=p=>user.permissions.includes(p)
 const groups=[{key:'characters',label:'角色 IP'},{key:'appearances',label:'整套造型'},{key:'accessories',label:'独立饰品'},{key:'pages',label:'背景与 Banner'},{key:'products',label:'历史商品草稿'}]
 const pageNames={nestDefault:'小窝默认',city:'城市',shop:'商城',profile:'我的'},pageName=id=>pageNames[id]
 const slots=[['normal','正常'],['happy','开心'],['hungry','饥饿'],['thirsty','口渴'],['lonely','需要陪伴'],['shy','害羞'],['angry','生气'],['crying','大哭'],['confused','疑惑'],['veryHappy','很开心']]
-const doc=ref({schemaVersion:1,characters:[],appearances:[],accessories:[],pages:[],products:[]}),version=ref('0'),published=ref(''),dirty=ref(false),loading=ref(false),busy=ref(false),error=ref(''),tab=ref('characters'),selected=ref(null),search=ref(''),assets=ref([]),history=ref([]),entities=ref([]),audits=ref([])
+const DEFAULT_AI_PHOTO_PROMPT=`请参考我上传的两张图片，生成一张真实生活场景与可爱角色融合的生活日记风图片。
+
+图一是真实场景参考图，请以它为底图，保持原有的构图、拍摄角度、场景、物品位置、光线和色调。
+
+图二是角色参考图，请准确还原角色的外形、颜色、五官、头身比例、标志性特征和服饰装饰，保持角色的辨识度。
+
+将图二中的角色自然融入图一的场景中。角色呈现为真实、柔软、细腻的立体毛绒形象，绒毛质感自然，保持原角色的设计特征和身体结构。
+
+根据场景内容，为角色选择一个合适的位置和符合身体结构的动作，让它像正在参与这个真实的生活场景。例如坐在桌面上、趴在物品旁，或者好奇地观察周围的事物。角色大小与周围物品的比例协调，表情自然可爱，带有好奇和陪伴感。
+
+让角色与场景的光线、色温、透视和清晰度相匹配。在角色与物体接触的位置添加自然柔和的阴影，让角色看起来像真实存在于照片中。
+
+在画面上添加白色手写日记风格的文字和涂鸦，营造轻松、有趣的生活记录感。
+
+根据图一的场景自动创作简短、贴切、可爱的中文文字，包括：
+
+- 画面上方一句较大的主题文字。
+- 画面中两到三处简短的场景描述或角色心情。
+- 少量箭头、波浪线、小爱心、圆圈等手绘装饰。
+
+文字和涂鸦自然分布在画面的空白区域，避免遮挡角色的脸和场景中的主要物品。文字清晰，笔迹自然，像用白色手写笔随手写在照片上。
+
+整体保留真实手机随拍的生活感，画面温暖、自然、可爱，像一只小小的毛绒角色陪伴在日常生活中。
+
+输出比例与图一保持一致。画面中不要出现手机状态栏、应用界面或水印。`
+function resetAiPhotoPrompt(){doc.value.aiPhotoPrompt=DEFAULT_AI_PHOTO_PROMPT;dirty.value=true}
+const doc=ref({schemaVersion:1,characters:[],appearances:[],accessories:[],pages:[],products:[],aiPhotoPrompt:''}),version=ref('0'),published=ref(''),dirty=ref(false),loading=ref(false),busy=ref(false),error=ref(''),tab=ref('characters'),selected=ref(null),search=ref(''),assets=ref([]),history=ref([]),entities=ref([]),audits=ref([])
 const group=computed(()=>groups.find(g=>g.key===tab.value)),isContent=computed(()=>!!group.value),filtered=computed(()=>(doc.value[tab.value]||[]).filter(i=>(i.name||pageName(i.id)||'').includes(search.value)))
 const savedSnapshot=ref(JSON.stringify(doc.value));
 watch(doc,()=>{dirty.value=JSON.stringify(doc.value)!==savedSnapshot.value},{deep:true});
 const roleName=id=>doc.value.characters.find(c=>c.id===id)?.name||id
 async function task(fn){if(busy.value)return;busy.value=true;error.value='';try{return await fn()}catch(e){error.value=e.message;ElMessage.error(e.message)}finally{busy.value=false}}
-async function refresh(){if(dirty.value){try{await ElMessageBox.confirm('刷新会丢弃未保存的编辑，是否继续？','刷新草稿')}catch{return}}loading.value=true;try{const r=await api('/content/draft');savedSnapshot.value=JSON.stringify(r.content);doc.value=r.content;version.value=r.version;published.value=r.publishedId;dirty.value=false;selected.value=null;assets.value=await api('/assets');history.value=await api('/content/releases');entities.value=(await api('/entities')).map(r=>({...r,saved:r.character_id}));if(can('content:audit'))audits.value=await api('/audit')}catch(e){error.value=e.message}finally{loading.value=false}}
+async function refresh(){if(dirty.value){try{await ElMessageBox.confirm('刷新会丢弃未保存的编辑，是否继续？','刷新草稿')}catch{return}}loading.value=true;try{const r=await api('/content/draft');if(typeof r.content.aiPhotoPrompt!=='string')r.content.aiPhotoPrompt=DEFAULT_AI_PHOTO_PROMPT;savedSnapshot.value=JSON.stringify(r.content);doc.value=r.content;version.value=r.version;published.value=r.publishedId;dirty.value=false;selected.value=null;assets.value=await api('/assets');history.value=await api('/content/releases');entities.value=(await api('/entities')).map(r=>({...r,saved:r.character_id}));if(can('content:audit'))audits.value=await api('/audit')}catch(e){error.value=e.message}finally{loading.value=false}}
 function add(){const key=id();let item;if(tab.value==='characters'){const look=id();item={id:key,code:'IP_'+key.slice(0,6),name:'新角色',description:'角色介绍',defaultAppearanceId:look,backgroundAssetId:null,adoptionEnabled:true};doc.value.appearances.push({id:look,characterId:key,name:'默认造型',price:0,available:true,slots:Object.fromEntries(slots.map(([k])=>[k,'']))})}else if(tab.value==='appearances')item={id:key,characterId:doc.value.characters[0]?.id||'',name:'新造型',price:0,available:true,slots:Object.fromEntries(slots.map(([k])=>[k,'']))};else if(tab.value==='accessories')item={id:key,name:'新饰品',slot:'head',price:0,available:true,assetId:'',compatible:[]};else if(tab.value==='pages'){const p=Object.keys(pageNames).find(k=>!doc.value.pages.some(p=>p.id===k));if(!p)return ElMessage.info('所有页面均已配置');item={id:p,backgroundAssetId:null,banners:[]}}else item={id:key,name:'新商品',price:0,coverAssetId:'',detailAssetIds:[]};doc.value[tab.value].push(item);selected.value=item;dirty.value=true}
 async function removeSelected(){try{await ElMessageBox.confirm('移除会在下一次发布时生效。','移除内容')}catch{return}doc.value[tab.value]=doc.value[tab.value].filter(i=>i.id!==selected.value.id);selected.value=null}
 async function assetReferences(a){await task(async()=>{const r=await api('/assets/'+a.id+'/references');await ElMessageBox.alert('草稿引用：'+(r.draftReferenced?'是':'否')+'；历史发布引用：'+r.releaseIds.length+' 个版本。','素材引用')})}

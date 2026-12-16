@@ -216,7 +216,24 @@
       play();
     }
 
-    function tap() {
+    const SCENE_FOOT_BOX = { minU: 0.26, maxU: 0.74, minV: 0.73, maxV: 0.86 };
+
+    function isFootClick(event) {
+      if (!event || typeof event.clientX !== 'number' || typeof event.clientY !== 'number') return false;
+      const rect = touchArea.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+      const scale = Math.max(rect.width / 1080, rect.height / 1920);
+      const drawnW = 1080 * scale;
+      const drawnH = 1920 * scale;
+      const offsetX = rect.left + (rect.width - drawnW) / 2;
+      const offsetY = rect.top + (rect.height - drawnH) / 2;
+      const u = (event.clientX - offsetX) / drawnW;
+      const v = (event.clientY - offsetY) / drawnH;
+      return u >= SCENE_FOOT_BOX.minU && u <= SCENE_FOOT_BOX.maxU &&
+        v >= SCENE_FOOT_BOX.minV && v <= SCENE_FOOT_BOX.maxV;
+    }
+
+    function tap(event) {
       if (phase === 1) {
         if (!wakePending) {
           awakeSince = Date.now();
@@ -227,6 +244,9 @@
       } else if (phase === 2) {
         awakeSince = Date.now();
         show(3);
+      } else if (phase === 0 && event && event.currentTarget === touchArea && clipUrl(6) && isFootClick(event)) {
+        awakeSince = Date.now();
+        show(6);
       }
     }
 

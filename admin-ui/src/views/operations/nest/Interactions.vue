@@ -5,8 +5,8 @@
   <el-alert v-if="error" :title="error" type="error" :closable="false"/>
   <div v-if="!loaded"><el-button :loading="loading" @click="load">重新读取</el-button></div>
   <template v-else>
-    <div v-if="recovery" class="bar"><span>此账号在本浏览器有未同步的修改。</span><el-button @click="restoreBackup" :disabled="!editable">恢复未同步内容</el-button><el-button @click="discardBackup">放弃备份</el-button></div>
-    <div class="bar"><span role="status">{{ status }}</span><el-button v-if="dirty && error" :disabled="busy" @click="retrySave">重试保存</el-button><el-button v-if="conflict" :disabled="busy" @click="readLatest">读取最新草稿</el-button><el-button v-if="canBrand('publish')" type="primary" :disabled="busy || dirty || conflict || !!recovery || !version || version===published" @click="publish">发布整只鸟</el-button></div>
+    <div v-if="recovery" class="bar recovery-bar"><span>此账号在本浏览器有未同步的修改，请先处理后再编辑：</span><el-button @click="restoreBackup" :disabled="!editable">恢复未同步内容</el-button><el-button type="warning" plain @click="discardBackup">放弃备份</el-button></div>
+    <div class="bar"><span role="status">{{ status }}</span><el-button v-if="dirty && error" :disabled="busy" @click="retrySave">重试保存</el-button><el-button v-if="conflict" :disabled="busy" @click="readLatest">读取最新草稿</el-button><el-button :disabled="!comparableActions.length" @click="compareOpen=true">首尾帧对比</el-button><el-button v-if="canBrand('publish')" type="primary" :disabled="busy || dirty || conflict || !!recovery || !version || version===published" @click="publish">发布整只鸟</el-button></div>
     <div class="editor"><fieldset class="editing-fields" :disabled="!!recovery || conflict || !loaded"><section v-for="g in groups" :key="g.id" class="group"><div class="group-title"><h3>{{g.name}}</h3><el-button v-if="g.id!=='daily' && editable" :disabled="busy" @click="newAction(g.id)">新增{{g.short}}动作</el-button></div>
       <article v-for="a in actions.filter(item=>item.group===g.id)" :key="a.actionCode">
         <div class="row"><div><strong>{{a.name}}</strong><small>动作编码　<code>{{a.actionCode}}</code></small></div>
@@ -26,6 +26,19 @@
   <input ref="fileInput" hidden type="file" @change="fromFile">
   <el-dialog v-model="libraryOpen" title="选用已有素材"><el-button v-for="item in library" :key="item.videoId" :disabled="busy" @click="useExisting(item)">{{item.name}}</el-button></el-dialog>
   <el-dialog v-model="previewOpen" :title="previewTitle" destroy-on-close @closed="closeClip"><video v-if="previewOpen" :src="previewUrl" :muted="previewMuted" controls autoplay playsinline class="single" @canplay="frameQueue.resume()" @error="frameQueue.resume()"/></el-dialog>
+  <el-dialog v-model="compareOpen" :title="(bird?.name || '当前小鸟') + ' · 全部动作首尾帧一致性对比'" width="90%" class="compare-dialog" destroy-on-close>
+    <p class="compare-tip">以「清醒待机」为基准，核对各动作的角色外观、房间背景、景别大小与双脚站位是否一致。</p>
+    <div class="compare-grid">
+      <div v-for="a in comparableActions" :key="a.actionCode" class="compare-card" :class="{'is-base': a.actionCode==='awake_idle'}">
+        <div class="compare-head"><strong>{{ a.name }}</strong><span class="compare-tag" :class="a.enabled ? 'is-on' : 'is-off'">{{ a.actionCode==='awake_idle' ? '基准 · ' : '' }}{{ a.enabled ? '已启用' : '未启用' }}</span></div>
+        <small><code>{{ a.actionCode }}</code></small>
+        <div class="compare-pair">
+          <figure><img v-if="a.firstFrameUrl" :src="mediaPath(a.firstFrameUrl)" :alt="a.name+'首帧'"/><span v-else class="compare-empty">无首帧</span><figcaption>首帧</figcaption></figure>
+          <figure><img v-if="a.lastFrameUrl" :src="mediaPath(a.lastFrameUrl)" :alt="a.name+'尾帧'"/><span v-else class="compare-empty">无尾帧</span><figcaption>尾帧</figcaption></figure>
+        </div>
+      </div>
+    </div>
+  </el-dialog>
 </section>
 </template>
 <script setup>
@@ -51,6 +64,8 @@ const editable=canBrand('edit'),uploadable=editable && user.permissions.includes
 const nestErrors={
   NEST_VERSION_CONFLICT:'其他管理员已修改这份草稿，请核对最新版本。',
   NEST_ACTIVE_MEDIA_INCOMPLETE:'启用中的动作需要视频、首帧和尾帧，请补齐或停用该动作。',
+  NEST_AWAKE_IDLE_REQUIRED:'发布动作前必须启用并配置「清醒待机」动作。',
+  NEST_SLEEP_COMBO_INCOMPLETE:'睡眠动作（趴下入睡、睡眠待机、触摸唤醒）须同时启用或同时停用。',
   NEST_ASSET_NOT_READY:'选用的素材尚未在素材库就绪，请重新上传。',
   NEST_ASSET_KIND_INVALID:'视频和图片类型不匹配，请核对素材。',
   NEST_FRAME_DIMENSIONS_INVALID:'首尾帧图片尺寸须与该视频一致。',
@@ -72,11 +87,12 @@ const base=()=>builtinCodes.map((code,i)=>blank(code,names[i],i<4?'daily':i<6?'f
 const arrange=rows=>[...base().map(a=>rows.find(r=>r.actionCode===a.actionCode)||a),...rows.filter(a=>!builtinCodes.includes(a.actionCode) && a.actionCode!=='head_pat')]
 const actions=ref([]),bird=ref(),version=ref(0),published=ref(0),loading=ref(false),loaded=ref(false),status=ref(''),error=ref(''),dirty=ref(false),saving=ref(false),processing=ref(false),publishing=ref(false),conflict=ref(false),recovery=ref(null)
 const busy=computed(()=>processing.value || publishing.value || saving.value)
-const fileInput=ref(),monitor=ref(),previewOpen=ref(false),previewUrl=ref(''),previewTitle=ref(''),previewMuted=ref(false),libraryOpen=ref(false)
+const fileInput=ref(),monitor=ref(),previewOpen=ref(false),previewUrl=ref(''),previewTitle=ref(''),previewMuted=ref(false),libraryOpen=ref(false),compareOpen=ref(false)
 const frameQueue=createFrameQueue()
 let player,timer,inFlight,mediaTarget,revision=0,gone=false
 const backupKey='nest-server-draft-v1:'+import.meta.env.VITE_APP_BASE_API+':'+user.id+':'+birdId
 const library=computed(()=>Array.from(new Map(actions.value.filter(a=>a.videoId).map(a=>[a.videoId,a])).values()))
+const comparableActions=computed(()=>actions.value.filter(a=>a.firstFrameUrl || a.lastFrameUrl))
 const persisted=()=>actions.value.map(({actionCode,name,group,enabled,sound,videoId,firstFrameId,lastFrameId})=>({actionCode,name,group,enabled,sound,videoId,firstFrameId,lastFrameId}))
 function backup(){try{sessionStorage.setItem(backupKey,JSON.stringify({version:version.value,actions:actions.value}))}catch{status.value='浏览器暂时无法备份未同步的修改'}}
 function refreshPlayer(){
@@ -130,8 +146,16 @@ async function publish(){
   if(!canBrand('publish') || busy.value || !await confirm('将当前整套互动发布？停用的动作不会出现在发布结果中。'))return
   publishing.value=true
   try{clearTimeout(timer);await save();if(dirty.value || conflict.value)return
-    const incomplete=actions.value.filter(a=>a.enabled && (!a.videoId || !a.firstFrameId || !a.lastFrameId));
+    const enabled=actions.value.filter(a=>a.enabled)
+    const incomplete=enabled.filter(a=>!a.videoId || !a.firstFrameId || !a.lastFrameId)
     if(incomplete.length){error.value='请先为启用的动作补齐视频和首尾帧，或将其停用：'+incomplete.map(a=>a.name).join('、');return}
+    if(enabled.length && !enabled.some(a=>a.actionCode==='awake_idle')){error.value=nestErrors.NEST_AWAKE_IDLE_REQUIRED;return}
+    const sleepCodes=['fall_asleep','sleep_idle','wake_up']
+    const enabledSleep=sleepCodes.filter(c=>enabled.some(a=>a.actionCode===c))
+    if(enabledSleep.length>0 && enabledSleep.length<sleepCodes.length){
+      const missing=sleepCodes.filter(c=>!enabledSleep.includes(c)).map(c=>actions.value.find(a=>a.actionCode===c)?.name || c)
+      error.value='睡眠动作须同时启用或同时停用，当前未启用：'+missing.join('、');return
+    }
     const result=await api(endpoint+'/publish',{method:'POST',body:{expectedVersion:version.value}})
     error.value='';version.value=result.version;published.value=result.publishedVersion;status.value='整只鸟的互动已发布'
   }catch(e){error.value='发布失败。'+reason(e)}
@@ -200,5 +224,5 @@ onBeforeRouteLeave(async()=>{if(processing.value||publishing.value)return false;
 onBeforeUnmount(()=>{frameQueue.destroy();gone=true;clearTimeout(timer);window.removeEventListener('beforeunload',warn);player?.destroy()})
 </script>
 <style scoped>
-.nest-admin{padding:24px;background:#f4f6f5;color:#263b30;min-height:90vh}.nest-admin header h2{margin:10px 0 2px}.nest-admin p,.nest-admin small{color:#637269}.bar,.group-title,.row,.toolbar,.frame-links{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bar{margin:14px 0}.bar span,.group-title h3,.row>div{margin-right:auto}.editor{display:grid;grid-template-columns:minmax(340px,1.5fr) minmax(300px,1fr);gap:16px;align-items:start}.editing-fields{min-width:0;padding:0;min-inline-size:0;margin:0;border:0}.group,aside{background:#fff;border:1px solid #dce3df;border-radius:12px;margin-bottom:14px;padding:15px}.group article{border-top:1px solid #e3e8e5;padding:16px 0}.row small,details small,.frames b{display:block}.toolbar{margin:8px 0}.toolbar .el-button{margin-left:0}details{font-size:12px;color:#52645a;overflow-wrap:anywhere}summary{cursor:pointer}.frames{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}.frames>div{display:flex;align-items:center;gap:6px;background:#f4f6f3;border-radius:6px;padding:6px}.frames img,.empty{width:37px;height:52px;object-fit:contain}.empty{background:#e3e9e5;font-size:10px;display:grid;place-items:center}.frame-links{gap:4px}.frame-links button{border:0;background:none;text-decoration:underline;color:#28583e;padding:0;cursor:pointer}.single{display:block;max-height:60vh;width:100%}aside{position:sticky;top:12px;max-height:90vh;overflow:auto}code{overflow-wrap:anywhere}@media(max-width:800px){.editor{display:flex;flex-direction:column}.editor>*{width:100%}aside{position:static}.nest-admin{padding:10px}}
+.nest-admin{padding:24px;background:#f4f6f5;color:#263b30;min-height:90vh}.nest-admin header h2{margin:10px 0 2px}.nest-admin p,.nest-admin small{color:#637269}.bar,.group-title,.row,.toolbar,.frame-links{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bar{margin:14px 0}.bar span,.group-title h3,.row>div{margin-right:auto}.recovery-bar{background:#fff7e6;border:1px solid #ffd591;border-radius:8px;padding:10px 14px}.recovery-bar span{margin-right:0;color:#874d00;font-weight:500}.compare-tip{margin:0 0 12px;color:#52645a;font-size:13px}.compare-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}.compare-card{border:1px solid #dce3df;border-radius:10px;padding:10px;background:#fafbfa}.compare-card.is-base{border-color:#28583e;background:#f3f8f5}.compare-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.compare-tag{font-size:11px;padding:2px 6px;border-radius:999px}.compare-tag.is-on{background:#e6f4ea;color:#1e6f43}.compare-tag.is-off{background:#eef1ef;color:#637269}.compare-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.compare-pair figure{margin:0;text-align:center}.compare-pair img,.compare-empty{width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:6px;background:#e3e9e5;display:block}.compare-empty{display:grid;place-items:center;font-size:12px;color:#637269}.compare-pair figcaption{font-size:12px;color:#52645a;margin-top:4px}.editor{display:grid;grid-template-columns:minmax(340px,1.5fr) minmax(300px,1fr);gap:16px;align-items:start}.editing-fields{min-width:0;padding:0;min-inline-size:0;margin:0;border:0}.group,aside{background:#fff;border:1px solid #dce3df;border-radius:12px;margin-bottom:14px;padding:15px}.group article{border-top:1px solid #e3e8e5;padding:16px 0}.row small,details small,.frames b{display:block}.toolbar{margin:8px 0}.toolbar .el-button{margin-left:0}details{font-size:12px;color:#52645a;overflow-wrap:anywhere}summary{cursor:pointer}.frames{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}.frames>div{display:flex;align-items:center;gap:6px;background:#f4f6f3;border-radius:6px;padding:6px}.frames img,.empty{width:37px;height:52px;object-fit:contain}.empty{background:#e3e9e5;font-size:10px;display:grid;place-items:center}.frame-links{gap:4px}.frame-links button{border:0;background:none;text-decoration:underline;color:#28583e;padding:0;cursor:pointer}.single{display:block;max-height:60vh;width:100%}aside{position:sticky;top:12px;max-height:90vh;overflow:auto}code{overflow-wrap:anywhere}@media(max-width:800px){.editor{display:flex;flex-direction:column}.editor>*{width:100%}aside{position:static}.nest-admin{padding:10px}}
 </style>

@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class NestInteractionService {
     private static final Set<String> COMPANION = Set.of("awake_idle","fall_asleep","sleep_idle","wake_up");
+    private static final List<String> SLEEP_COMBO = List.of("fall_asleep","sleep_idle","wake_up");
     private final JdbcTemplate db;
     private final ContentService content;
     private final AdminAccess access;
@@ -151,6 +152,13 @@ public class NestInteractionService {
             out.put("videoCode",video==null?null:"vid_"+video.sha());
             if(publishing && enabled && (video==null||first==null||last==null))throw invalid("NEST_ACTIVE_MEDIA_INCOMPLETE");
             if(!publishing || enabled)result.add(out);
+        }
+        if(publishing && !result.isEmpty()){
+            Set<String> enabledCodes=new HashSet<>();
+            for(var item:result)enabledCodes.add(item.path("actionCode").asText(""));
+            if(!enabledCodes.contains("awake_idle"))throw invalid("NEST_AWAKE_IDLE_REQUIRED");
+            long sleepEnabled=SLEEP_COMBO.stream().filter(enabledCodes::contains).count();
+            if(sleepEnabled>0 && sleepEnabled<SLEEP_COMBO.size())throw invalid("NEST_SLEEP_COMBO_INCOMPLETE");
         }
         return result;
     }

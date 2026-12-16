@@ -12,6 +12,7 @@
   <el-alert v-if="error" :title="error" type="error" show-icon :closable="false"><el-button link @click="load">重新加载</el-button></el-alert>
   <el-table v-loading="loading" :data="items" row-key="id" border stripe empty-text="暂无符合条件的 IP，请调整筛选或新增 IP">
     <el-table-column label="主图" width="80" fixed="left"><template #default="{row}"><BrandImage :asset-id="row.mainAssetId"/></template></el-table-column>
+    <el-table-column label="三视图" width="80"><template #default="{row}"><BrandImage v-if="row.turnaroundAssetId" :asset-id="row.turnaroundAssetId"/><span v-else style="color:#909399;font-size:12px">未配置</span></template></el-table-column>
     <el-table-column prop="name" label="IP 名称" min-width="145" show-overflow-tooltip/>
     <el-table-column label="IP CODE" min-width="140" show-overflow-tooltip>
       <template #default="{row}">
@@ -49,6 +50,10 @@
       <el-form-item label="正式小窝背景">
         <BrandAssetPicker v-model="form.backgroundAssetId" background :disabled="saving"/>
         <small>保存草稿后发布更新，才会在该 IP 的小窝显示。</small>
+      </el-form-item>
+      <el-form-item label="角色三视图（AI 涂鸦合照参考图）">
+        <BrandAssetPicker v-model="form.turnaroundAssetId" turnaround :disabled="saving"/>
+        <small>保存草稿后发布更新，小程序「AI 涂鸦合照」将优先使用此三视图作为角色参考图。</small>
       </el-form-item>
     </el-form>
     <el-alert v-if="formError" :title="formError" type="error" :closable="false"/>
@@ -119,7 +124,7 @@ function search(){filters.page=1;searchPage()}
 function reset(){Object.assign(filters,initialFilters({}));searchPage()}
 function clearBrandFilter(){filters.brandIpId='';search()}
 async function copy(value,label='IP ID'){try{await navigator.clipboard.writeText(value);ElMessage.success('已复制完整 '+label)}catch{ElMessage.warning('复制失败，请从提示中选择完整 ID')}}
-async function edit(row){formError.value='';try{form.value=row?await brandDetail(row.id):{name:'',description:'',city:'',coverAssetId:'',backgroundAssetId:''};formOriginal=JSON.stringify(form.value);editOpen.value=true}catch(e){error.value=e.message}}
+async function edit(row){formError.value='';try{form.value=row?await brandDetail(row.id):{name:'',description:'',city:'',coverAssetId:'',turnaroundAssetId:'',backgroundAssetId:''};formOriginal=JSON.stringify(form.value);editOpen.value=true}catch(e){error.value=e.message}}
 async function closeEdit(done){if(saving.value)return;if(JSON.stringify(form.value)!==formOriginal){try{await ElMessageBox.confirm('修改尚未保存，确定关闭？','未保存修改',{type:'warning',confirmButtonText:'放弃修改',cancelButtonText:'继续编辑'})}catch{return}}done()}
 async function save(){if(!form.value.name?.trim()){formError.value='请填写 IP 名称。';return}saving.value=true;formError.value='';try{const item=form.value,payload=brandPayload(item);await api('/brand-ips'+(item.id?'/'+item.id:''),{method:item.id?'PUT':'POST',body:item.id?{expectedVersion:item.draftVersion,content:payload}:payload});editOpen.value=false;ElMessage.success('草稿已保存，正式内容尚未改变');await load()}catch(e){formError.value=e.message}finally{saving.value=false}}
 function openIpPage(row,name){sessionStorage.setItem('brand-ip-list-scroll',String(window.scrollY));router.push({name,params:{id:row.id},query:listQuery()})}

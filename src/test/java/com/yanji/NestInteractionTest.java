@@ -45,6 +45,12 @@ class NestInteractionTest {
         mvc.perform(put(backgrounds).header("Authorization",admin).contentType("application/json").content(images)).andExpect(status().isConflict());
         mvc.perform(get("/bird/v1/background-candidates/testrole")).andExpect(jsonPath("$.images[1].imageId").value(bad));
         mvc.perform(get("/bird/v1/background-candidates/other")).andExpect(jsonPath("$.images.length()").value(0));
+        String awake="""
+            {"actionCode":"awake_idle","name":"清醒待机","group":"daily","sound":true,"enabled":true,"videoId":"%s","firstFrameId":"%s","lastFrameId":"%s"}
+            """.formatted(video,frame,frame);
+        String doze="""
+            {"actionCode":"fall_asleep","name":"趴下入睡","group":"daily","sound":true,"enabled":true,"videoId":"%s","firstFrameId":"%s","lastFrameId":"%s"}
+            """.formatted(video,frame,frame);
         String action="""
             {"actionCode":"eat","name":"吃饭","group":"food","sound":false,"enabled":true,"videoId":"%s","firstFrameId":"%s","lastFrameId":"%s","videoUrl":"https://spoof.test/untrusted"}
             """.formatted(video,frame,frame);
@@ -55,11 +61,17 @@ class NestInteractionTest {
         save(0,action).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.actions[0].videoUrl").value("https://assets.test/"+video));
         mvc.perform(get(liveUrl)).andExpect(status().isNotFound());
         save(0,action).andExpect(status().isConflict());
-        mvc.perform(post(adminUrl+"/publish").header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":1}")).andExpect(status().isOk());
-        mvc.perform(get(liveUrl)).andExpect(status().isOk()).andExpect(jsonPath("$.actions[0].videoCode").value("vid_"+"1".repeat(64)));
-        save(1,action.replace("true","false")).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
+        mvc.perform(post(adminUrl+"/publish").header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":1}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("NEST_AWAKE_IDLE_REQUIRED"));
+        save(1,awake+","+doze).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
+        mvc.perform(post(adminUrl+"/publish").header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":2}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("NEST_SLEEP_COMBO_INCOMPLETE"));
+        save(2,awake+","+action).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(3));
+        mvc.perform(post(adminUrl+"/publish").header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":3}")).andExpect(status().isOk());
+        mvc.perform(get(liveUrl)).andExpect(status().isOk()).andExpect(jsonPath("$.actions[1].videoCode").value("vid_"+"1".repeat(64)));
+        save(3,action.replace("true","false")).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(4));
         mvc.perform(get(liveUrl)).andExpect(jsonPath("$.actions[0].enabled").value(true));
-        mvc.perform(post(adminUrl+"/publish").header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":2}")).andExpect(status().isOk());
-        mvc.perform(get(liveUrl)).andExpect(jsonPath("$.actions.length()").value(0)).andExpect(jsonPath("$.version").value(2));
+        mvc.perform(post(adminUrl+"/publish").header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":4}")).andExpect(status().isOk());
+        mvc.perform(get(liveUrl)).andExpect(jsonPath("$.actions.length()").value(0)).andExpect(jsonPath("$.version").value(4));
     }
 }
