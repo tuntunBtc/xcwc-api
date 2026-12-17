@@ -32,7 +32,11 @@ public class AdminController {
         var legacy=Map.of("path","/operations","component","Layout","redirect","/operations/content","name","Operations","meta",Map.of("title","内容运营","icon","tree"),"children",List.of(Map.of("path","content","name","Content","component","operations/content","meta",Map.of("title","其他内容管理","icon","edit"))));
         var shop=Map.of("path","/shop","component","Layout","redirect","/shop/products","name","ShopManagement","children",List.of(
             Map.of("path","products","name","ShopProducts","component","operations/products","meta",Map.of("title","商品管理","icon","shopping"))));
-        var routes=new ArrayList<Object>(List.of(brand,shop));
+        var activities=Map.of("path","/activities","component","Layout","redirect","/activities/list","name","ActivityManagement","children",List.of(
+            Map.of("path","list","name","BirdActivities","component","operations/activities","meta",Map.of("title","活动管理","icon","message"))));
+        var souvenirs=Map.of("path","/souvenirs","component","Layout","redirect","/souvenirs/list","name","SouvenirManagement","children",List.of(
+            Map.of("path","list","name","TravelSouvenirs","component","operations/souvenirs","meta",Map.of("title","特产管理","icon","star"))));
+        var routes=new ArrayList<Object>(List.of(brand,shop,activities,souvenirs));
         if (identity.has("adoption:read")) {
             routes.add(Map.of("path","/adoptions","component","Layout","redirect","/adoptions/users","name","AdoptionOps","meta",Map.of("title","用户与编码","icon","user"),"children",List.of(
                 Map.of("path","users","name","AdoptionUsers","component","operations/adoptionUsers","meta",Map.of("title","用户管理","icon","user")),

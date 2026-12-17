@@ -34,7 +34,7 @@ public class ContentService {
     @Transactional public Map<String,Object> save(long expected,JsonNode document){
         var a=access.require("content:edit");var current=lock();
         if(((Number)current.get("version")).longValue()!=expected)throw failure(HttpStatus.CONFLICT,"CONTENT_VERSION_CONFLICT");
-        ContentRules.fields(document,"schemaVersion","characters","appearances","accessories","pages","products");
+        ContentRules.fields(document,"schemaVersion","characters","appearances","accessories","pages","products","aiPhotoPrompt");
         var previousDraft=parse((String)current.get("draft"));
         document=BrandIpContent.pinManaged(document,previousDraft,db.queryForList("SELECT character_id FROM brand_ip_revision",String.class));
         ContentRules.rejectNewCharacterCodeCollisions(previousDraft,document);
@@ -51,7 +51,7 @@ public class ContentService {
         }
         String encoded=encode(document);
         if(encoded.length()>2000000)throw ContentRules.fail("CONTENT_TOO_LARGE");
-        ContentRules.fields(document,"schemaVersion","characters","appearances","accessories","pages","products"); ContentRules.integer(document,"schemaVersion",1,1); for(String group:List.of("characters","appearances","accessories","pages","products"))ContentRules.index(document,group,5000);
+        ContentRules.fields(document,"schemaVersion","characters","appearances","accessories","pages","products","aiPhotoPrompt"); ContentRules.integer(document,"schemaVersion",1,1); if(document.hasNonNull("aiPhotoPrompt")&&(!document.get("aiPhotoPrompt").isTextual()||document.get("aiPhotoPrompt").asText().length()>4000))throw ContentRules.fail("INVALID_AI_PHOTO_PROMPT"); for(String group:List.of("characters","appearances","accessories","pages","products"))ContentRules.index(document,group,5000);
         if(db.update("UPDATE content_workspace SET draft=?,version=version+1 WHERE id=1 AND version=?",encoded,expected)!=1)throw failure(HttpStatus.CONFLICT,"CONTENT_VERSION_CONFLICT");
         audit(a,"SAVE_DRAFT",Long.toString(expected+1));return Map.of("version",Long.toString(expected+1),"content",document);
     }

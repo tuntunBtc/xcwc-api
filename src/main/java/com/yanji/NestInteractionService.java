@@ -97,9 +97,8 @@ public class NestInteractionService {
     public Backgrounds previewBackgrounds(String id) {
         var configured = backgrounds(id);
         if (configured.images().isEmpty()) return configured;
-        // Delisting stops new adoptions and keeps resources available for existing pets.
-        if (BrandIpContent.character(content.published(), id) != null ||
-            BrandIpContent.character(draftContent(false), id) != null) return configured;
+        // Delisting stops new adoptions and keeps resources available for existing pets; never expose unpublished draft IPs.
+        if (BrandIpContent.character(content.published(), id) != null) return configured;
         return new Backgrounds(0, content.parse("[]"));
     }
 

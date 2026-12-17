@@ -143,7 +143,11 @@ function downloadBackup(){const url=URL.createObjectURL(new Blob([JSON.stringify
 function discardBackup(){sessionStorage.removeItem(backupKey);recovery.value=null;error.value=''}
 async function confirm(text){try{await ElMessageBox.confirm(text,'请确认',{confirmButtonText:'确认',cancelButtonText:'取消'});return true}catch{return false}}
 async function publish(){
-  if(!canBrand('publish') || busy.value || !await confirm('将当前整套互动发布？停用的动作不会出现在发布结果中。'))return
+  const enabledNow=actions.value.filter(a=>a.enabled)
+  const msg=enabledNow.length
+    ? '将当前整套互动发布？停用的动作不会出现在发布结果中。'
+    : '当前没有任何已启用的动作！发布后将清空线上全部小窝互动（退回静态图），确定继续吗？'
+  if(!canBrand('publish') || busy.value || !await confirm(msg))return
   publishing.value=true
   try{clearTimeout(timer);await save();if(dirty.value || conflict.value)return
     const enabled=actions.value.filter(a=>a.enabled)

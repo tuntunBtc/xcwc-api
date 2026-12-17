@@ -15,6 +15,10 @@ final class ContentRules {
         var v=n.get(key);if(v==null||!v.isTextual()||v.asText().isBlank()||v.asText().length()>max||v.asText().codePoints().anyMatch(Character::isISOControl))throw fail("INVALID_CONTENT_FIELD: "+key);
         return v.asText();
     }
+    static String multilineString(JsonNode n,String key,int max){
+        var v=n.get(key);if(v==null||!v.isTextual()||v.asText().isBlank()||v.asText().length()>max||v.asText().codePoints().anyMatch(cp->Character.isISOControl(cp)&&cp!='\n'&&cp!='\r'))throw fail("INVALID_CONTENT_FIELD: "+key);
+        return v.asText();
+    }
     static String id(JsonNode n,String key){String s=string(n,key,32);if(!s.matches("[A-Za-z0-9_-]{1,32}"))throw fail("INVALID_CONTENT_ID");return s;}
     static List<JsonNode> array(JsonNode n,String key,int max){var a=n.get(key);if(a==null||!a.isArray()||a.size()>max)throw fail("INVALID_CONTENT_ARRAY: "+key);List<JsonNode> list=new ArrayList<>();a.forEach(list::add);return list;}
     static Map<String,JsonNode> index(JsonNode root,String key,int max){Map<String,JsonNode> map=new LinkedHashMap<>();for(var n:array(root,key,max))if(map.put(id(n,"id"),n)!=null)throw fail("DUPLICATE_CONTENT_ID");return map;}
@@ -76,7 +80,7 @@ final class ContentRules {
         Set<String> assets=new LinkedHashSet<>();Set<String> codes=new HashSet<>();
         for(var n:characters.values()){
             fields(n,"id","code","name","description","defaultAppearanceId","backgroundAssetId","adoptionEnabled","brand");
-            if(!codes.add(id(n,"code")))throw fail("DUPLICATE_CHARACTER_CODE");string(n,"name",60);if(n.has("description")&&!n.path("description").asText().isEmpty())string(n,"description",500);bool(n,"adoptionEnabled");
+            if(!codes.add(id(n,"code")))throw fail("DUPLICATE_CHARACTER_CODE");string(n,"name",60);if(n.has("description")&&!n.path("description").asText().isEmpty())multilineString(n,"description",500);bool(n,"adoptionEnabled");
             if(n.has("brand")){var b=n.get("brand");fields(b,"cityCode","cityName","coverAssetId","turnaroundAssetId");string(b,"cityCode",20);string(b,"cityName",60);asset(b.get("coverAssetId"),assets);if(b.hasNonNull("turnaroundAssetId")&&!b.path("turnaroundAssetId").asText("").isEmpty())asset(b.get("turnaroundAssetId"),assets);}
             String defaultId=id(n,"defaultAppearanceId");var look=looks.get(defaultId);
             if(look==null||!look.path("characterId").asText().equals(n.path("id").asText())||look.path("price").asInt(-1)!=0||!look.path("available").asBoolean())throw fail("FREE_DEFAULT_APPEARANCE_REQUIRED");
