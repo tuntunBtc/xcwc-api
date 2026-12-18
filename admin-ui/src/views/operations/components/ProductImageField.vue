@@ -20,7 +20,12 @@ import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/operations'
 
-const props = defineProps({label:{type:String,required:true},previewUrl:String,disabled:Boolean})
+const props = defineProps({
+  label:{type:String,required:true},
+  previewUrl:String,
+  disabled:Boolean,
+  saveTip:{type:String,default:'已上传，请保存商品。'}
+})
 const url = defineModel({type:String,default:''})
 const emit = defineEmits(['uploading'])
 const fileInput = ref(), uploading = ref(false)
@@ -39,7 +44,7 @@ async function upload(event){
     body.append('file',file)
     const uploaded = await api('/oss/uploads',{method:'POST',body,timeoutMs:180000})
     url.value = uploaded.url
-    ElMessage.success(props.label+'已上传，请保存商品。')
+    ElMessage.success(props.label + props.saveTip)
   }catch(error){
     ElMessage.error(error.name==='TimeoutError'?'上传超时，请稍后重试。':error.message)
   }finally{

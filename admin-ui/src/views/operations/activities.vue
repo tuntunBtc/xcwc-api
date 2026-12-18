@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h2>小鸟活动管理</h2>
-        <p class="sub">维护小鸟活动公告（折扣、寻羽记等），支持富文本内容页、活动时间窗与上下架控制。</p>
+        <p class="sub">维护小鸟活动公告（折扣、寻羽记等），支持封面上传至 OSS、富文本内容页、活动时间窗与上下架控制。</p>
       </div>
       <el-button type="primary" @click="openCreate">新建活动</el-button>
     </div>
@@ -11,6 +11,19 @@
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" style="margin-bottom: 16px" />
 
     <el-table v-loading="loading" :data="items" border>
+      <el-table-column label="封面" width="132" align="center">
+        <template #default="{ row }">
+          <el-image
+            v-if="previewImageUrl(row.coverUrl)"
+            class="activity-thumb"
+            :src="previewImageUrl(row.coverUrl)"
+            :preview-src-list="[previewImageUrl(row.coverUrl)]"
+            preview-teleported
+            fit="cover"
+          />
+          <span v-else class="muted">未配置</span>
+        </template>
+      </el-table-column>
       <el-table-column prop="title" label="活动标题" min-width="200" />
       <el-table-column prop="summary" label="摘要" min-width="220" show-overflow-tooltip />
       <el-table-column label="活动时间" min-width="240">
@@ -35,16 +48,26 @@
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑活动' : '新建活动'" width="760px" destroy-on-close>
+    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑活动' : '新建活动'" width="760px" :close-on-click-modal="false" destroy-on-close>
       <el-form :model="form" label-width="100px">
         <el-form-item label="活动标题" required>
-          <el-input v-model="form.title" maxlength="120" show-word-limit placeholder="例如：寻羽记 · 冬日折扣专场" />
+          <el-input v-model="form.title" maxlength="120" show-word-limit placeholder="例如：寻羽记 · 圣诞节专场" />
         </el-form-item>
         <el-form-item label="活动摘要">
           <el-input v-model="form.summary" maxlength="300" placeholder="列表页展示的一句话简介" />
         </el-form-item>
-        <el-form-item label="封面图 URL">
-          <el-input v-model="form.coverUrl" maxlength="512" placeholder="可选：https://..." />
+        <el-form-item label="活动封面图">
+          <ProductImageField
+            v-model="form.coverUrl"
+            label="活动封面"
+            save-tip="已上传至 OSS，请点击保存生效。"
+            :preview-url="previewImageUrl(form.coverUrl)"
+            :disabled="saving"
+            @uploading="uploadingCover = $event"
+          />
+          <div class="upload-tip">
+            推荐尺寸：<b>1200 × 500 px</b>（宽横幅，比例约 12:5，适配小程序列表 678×280 rpx 展示；视觉主体尽量居中防裁切），支持 PNG / JPEG / WebP，建议单图 ≤ 500 KB，上传后自动保存至阿里云 OSS。
+          </div>
         </el-form-item>
         <el-form-item label="开始时间">
           <el-date-picker v-model="form.startAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss.000Z" placeholder="留空表示立即开始" style="width: 100%" />
@@ -77,8 +100,8 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="saveForm">保存</el-button>
+        <el-button :disabled="saving || uploadingCover" @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" :disabled="uploadingCover" @click="saveForm">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -88,10 +111,12 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/operations'
+import ProductImageField from './components/ProductImageField.vue'
 
 const items = ref([])
 const loading = ref(false)
 const saving = ref(false)
+const uploadingCover = ref(false)
 const error = ref('')
 const dialogVisible = ref(false)
 const editingId = ref('')
@@ -106,6 +131,13 @@ const form = ref({
   published: false,
   sortOrder: 0,
 })
+
+function previewImageUrl(raw) {
+  const val = typeof raw === 'string' ? raw.trim() : ''
+  if (!val) return ''
+  if (/^https?:\/\//i.test(val) || val.startsWith('/')) return val
+  return ''
+}
 
 function formatTime(val) {
   if (!val) return '不限'
@@ -127,6 +159,7 @@ async function load() {
 
 function openCreate() {
   editingId.value = ''
+  uploadingCover.value = false
   editorTab.value = 'edit'
   form.value = { title: '', summary: '', coverUrl: '', contentHtml: '<p>在这里编写活动详情...</p>', startAt: '', endAt: '', published: false, sortOrder: 0 }
   dialogVisible.value = true
@@ -134,6 +167,7 @@ function openCreate() {
 
 function openEdit(row) {
   editingId.value = row.id
+  uploadingCover.value = false
   editorTab.value = 'edit'
   form.value = {
     title: row.title || '',
@@ -149,6 +183,7 @@ function openEdit(row) {
 }
 
 async function saveForm() {
+  if (uploadingCover.value) return
   saving.value = true
   try {
     const payload = { ...form.value, startAt: form.value.startAt || null, endAt: form.value.endAt || null }
@@ -196,5 +231,8 @@ onMounted(load)
 .page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .page-head h2 { margin: 0 0 4px; font-size: 20px; }
 .sub { margin: 0; color: #666; font-size: 13px; }
+.activity-thumb { width: 108px; height: 45px; border-radius: 6px; display: block; margin: 0 auto; border: 1px solid #ebeef5; }
+.muted { color: #909399; font-size: 12px; }
+.upload-tip { font-size: 12px; color: #909399; margin-top: 4px; line-height: 1.5; }
 .rich-preview { min-height: 200px; padding: 12px 16px; border: 1px solid #dcdfe6; border-radius: 6px; background: #fffdf8; line-height: 1.7; }
 </style>

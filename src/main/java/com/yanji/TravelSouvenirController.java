@@ -7,9 +7,32 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 public class TravelSouvenirController {
     private final TravelSouvenirService service;
+    private final RegistrationService users;
+    private final PublicUploadService uploads;
 
-    public TravelSouvenirController(TravelSouvenirService service) {
+    public TravelSouvenirController(TravelSouvenirService service, RegistrationService users, PublicUploadService uploads) {
         this.service = service;
+        this.users = users;
+        this.uploads = uploads;
+    }
+
+    public record PersistAiPhotoRequest(String imageUrl) {}
+
+    @PostMapping("/bird/v1/me/ai-photos/persist")
+    public Map<String, Object> persistAiPhoto(
+        @RequestHeader(value = "Authorization", required = false) String auth,
+        @RequestBody PersistAiPhotoRequest body
+    ) {
+        users.userId(auth);
+        var uploaded = uploads.persistRemoteAiImage(body == null ? null : body.imageUrl());
+        return Map.of(
+            "id", uploaded.id(),
+            "url", uploaded.url(),
+            "mime", uploaded.mime(),
+            "width", uploaded.width(),
+            "height", uploaded.height(),
+            "size", uploaded.size()
+        );
     }
 
     @GetMapping("/admin/v1/bird/souvenirs")

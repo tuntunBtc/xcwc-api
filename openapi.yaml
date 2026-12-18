@@ -4310,16 +4310,37 @@ paths:
         '401': {description: 管理员登录失效}
         '403': {description: 缺少领养查询权限}
         '404': {description: 未找到对应记录}
+  /admin/v1/adoptions/brand-options:
+    get:
+      operationId: listAdoptionBrandOptions
+      summary: 获取可用于创建发码任务的已发布品牌 IP 选项及默认 NFC 域名
+      description: 需要 adoption:read 权限。
+      security: [{adminBearer: []}]
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {type: object}}
+                  nfcPublicBaseUrl: {type: string}
+        '401': {description: 管理员登录失效}
+        '403': {description: 缺少领养查询权限}
   /admin/v1/adoptions/birds:
     get:
       operationId: listAdoptionBirds
-      summary: 按实体编码、链接或主人筛选领养记录
+      summary: 按实体编码、链接、主人、任务或品牌 IP 筛选领养记录
       description: 需要 adoption:read 权限。当前昵称读取有效绑定，领养时间取本次领养开始时间。
       security: [{adminBearer: []}]
       parameters:
       - {name: query, in: query, schema: {type: string}}
       - {name: userId, in: query, schema: {type: string}}
       - {name: status, in: query, schema: {type: string}}
+      - {name: taskId, in: query, schema: {type: string}}
+      - {name: characterId, in: query, schema: {type: string}}
+      - {name: batchNo, in: query, schema: {type: string}}
       - {name: page, in: query, schema: {type: integer, default: 1}}
       - {name: size, in: query, schema: {type: integer, default: 20}}
       responses:
@@ -4358,6 +4379,138 @@ paths:
         '401': {description: 管理员登录失效}
         '403': {description: 缺少领养查询权限}
         '404': {description: 未找到对应记录}
+  /admin/v1/adoptions/birds/{codeOrId}/status:
+    post:
+      operationId: setAdoptionBirdStatus
+      summary: 单独启用或停用某一只实体小鸟领养码
+      description: 需要 adoption:manage 权限。
+      security: [{adminBearer: []}]
+      parameters:
+      - {name: codeOrId, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [active]
+              properties:
+                active: {type: boolean}
+      responses:
+        '200': {description: 状态更新成功}
+        '401': {description: 管理员登录失效}
+        '403': {description: 缺少发码管理权限}
+        '404': {description: 未找到对应记录}
+  /admin/v1/adoptions/tasks:
+    get:
+      operationId: listAdoptionCodeTasks
+      summary: 分页查询领养码发码任务列表及实时统计
+      description: 需要 adoption:read 权限。
+      security: [{adminBearer: []}]
+      parameters:
+      - {name: query, in: query, schema: {type: string}}
+      - {name: characterId, in: query, schema: {type: string}}
+      - {name: status, in: query, schema: {type: string, enum: [ACTIVE, INACTIVE, PARTIAL]}}
+      - {name: page, in: query, schema: {type: integer, default: 1}}
+      - {name: size, in: query, schema: {type: integer, default: 20}}
+      responses:
+        '200': {description: 查询成功}
+        '401': {description: 管理员登录失效}
+        '403': {description: 缺少领养查询权限}
+    post:
+      operationId: createAdoptionCodeTask
+      summary: 创建发码任务并批量生成领养码与品牌 IP 关联
+      description: 需要 adoption:manage 权限，单次支持 1 到 10000 只实体小鸟。
+      security: [{adminBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taskName, characterId, count]
+              properties:
+                taskName: {type: string}
+                characterId: {type: string}
+                count: {type: integer, minimum: 1, maximum: 10000}
+                batchNo: {type: string}
+                ipCode: {type: string}
+                initialActive: {type: boolean, default: true}
+                remark: {type: string}
+      responses:
+        '200': {description: 创建成功}
+        '400': {description: 参数不合法或品牌 IP 未发布}
+        '401': {description: 管理员登录失效}
+        '403': {description: 缺少发码管理权限}
+        '409': {description: 批次号已存在}
+  /admin/v1/adoptions/tasks/{taskId}:
+    get:
+      operationId: getAdoptionCodeTask
+      summary: 查询单个发码任务详情与统计
+      description: 需要 adoption:read 权限。
+      security: [{adminBearer: []}]
+      parameters:
+      - {name: taskId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 查询成功}
+        '404': {description: 未找到发码任务}
+    put:
+      operationId: updateAdoptionCodeTask
+      summary: 编辑发码任务名称或备注
+      description: 需要 adoption:manage 权限，不改动已生成的领养码。
+      security: [{adminBearer: []}]
+      parameters:
+      - {name: taskId, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taskName]
+              properties:
+                taskName: {type: string}
+                remark: {type: string}
+      responses:
+        '200': {description: 更新成功}
+        '404': {description: 未找到发码任务}
+  /admin/v1/adoptions/tasks/{taskId}/status:
+    post:
+      operationId: setAdoptionCodeTaskStatus
+      summary: 按发码任务一键启用或停用领养码
+      description: 需要 adoption:manage 权限。停用时默认 includeAdopted=false，仅停用未领养的码以保护已领养用户；设为 true 时连同已领养的码一并停用。
+      security: [{adminBearer: []}]
+      parameters:
+      - {name: taskId, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [active]
+              properties:
+                active: {type: boolean}
+                includeAdopted: {type: boolean, default: false}
+      responses:
+        '200': {description: 批量状态更新成功}
+        '404': {description: 未找到发码任务}
+  /admin/v1/adoptions/tasks/{taskId}/export:
+    get:
+      operationId: exportAdoptionCodeTaskXlsx
+      summary: 按发码任务一次性导出领养码 Excel (.xlsx)
+      description: 需要 adoption:manage 权限。支持 scope=ALL（默认）或 scope=AVAILABLE（仅导出有效且未领养）。
+      security: [{adminBearer: []}]
+      parameters:
+      - {name: taskId, in: path, required: true, schema: {type: string}}
+      - {name: scope, in: query, schema: {type: string, enum: [ALL, AVAILABLE], default: ALL}}
+      responses:
+        '200':
+          description: 导出成功
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+        '404': {description: 未找到发码任务}
   /admin/v1/bird/brand-ips/{id}/nest-interactions:
     parameters: &nestParameters
     - {name: id, in: path, required: true, schema: {type: string}, description: 稳定的小鸟角色 ID}

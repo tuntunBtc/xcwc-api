@@ -23,6 +23,8 @@ spring:
   mvc:
     log-request-details: false
 app:
+  nfc:
+    public-base-url: ${APP_NFC_PUBLIC_BASE_URL:https://bird.xinchengip.com}
   diary:
     companion-enabled: ${APP_DIARY_COMPANION_ENABLED:false}
   analytics:

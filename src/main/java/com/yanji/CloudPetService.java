@@ -80,7 +80,7 @@ public class CloudPetService {
     }
     private void initialize(String pet,Instant at) {
         if(jdbc.queryForObject("SELECT COUNT(*) FROM pet_state WHERE binding_id=?",Integer.class,pet)>0)return;
-        jdbc.update("INSERT INTO pet_state(binding_id,body_at,mood_at,companion_at) VALUES(?,?,?,?)",pet,ts(at),ts(at),ts(at));
+        jdbc.update("INSERT INTO pet_state(binding_id,satiety,hydration,body_at,mood_at,companion_at) VALUES(?,40,40,?,?,?)",pet,ts(at),ts(at),ts(at));
         inventory(pet,"system_initial_v1","INITIAL",3,3,3,3,at);
     }
     private void inventory(String pet,String id,String action,int food,int water,int foodAfter,int waterAfter,Instant at) {
@@ -209,7 +209,12 @@ public class CloudPetService {
         int foodBefore=s.food,waterBefore=s.water,reward=0;boolean companion=false,changed=false,cleaned=false;int moodGain=0;String outcome="SUCCEEDED";
         var c=s.care;int satiety=c.satiety(),hydration=c.hydration();
         switch(cmd.action()) {
-            case "RENAME" -> {changed=!name.equals(b.get("nickname"));jdbc.update("UPDATE bird_binding SET nickname=? WHERE id=?",name,pet);b.put("nickname",name);}
+            case "RENAME" -> {
+                changed = !name.equals(b.get("nickname"));
+                jdbc.update("UPDATE bird_binding SET nickname=? WHERE id=?", name, pet);
+                jdbc.update("UPDATE bird_binding_history SET nickname=? WHERE binding_id=? AND released_at IS NULL", name, pet);
+                b.put("nickname", name);
+            }
             case "FEED" -> {
                 if(satiety==100){outcome="ALREADY_FULL";break;}
                 if(s.food==0)throw fail(HttpStatus.CONFLICT,"NO_FOOD");

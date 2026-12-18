@@ -279,8 +279,15 @@ public class TravelSouvenirService {
         } else if (allowAutoDepart && safeSteps > 0) {
             boolean canDepart = false;
             if (latest == null) {
-                // 首次有步数时随机决定是否出发（按 userId + today 稳定散列，避免同一天反复刷新抖动）
-                canDepart = Math.floorMod((userId + ":" + targetPet + ":" + today).hashCode(), 2) == 0;
+                // 首次接入旅行系统时先保留在家，记录基准时间，1~3 天后再随机出门，避免首次打开即“出门旅行中”
+                String anchorId = UUID.randomUUID().toString().replace("-", "");
+                db.update(
+                    "INSERT INTO pet_travel_trip(id, user_id, pet_id, status, quality, departure_steps, duration_hours, departed_at, return_at, created_at, updated_at) " +
+                    "VALUES(?, ?, ?, 'COMPLETED', 'COMFORTABLE', ?, 0, ?, ?, ?, ?)",
+                    anchorId, userId, targetPet, safeSteps,
+                    Timestamp.from(at), Timestamp.from(at), Timestamp.from(at), Timestamp.from(at)
+                );
+                latest = db.queryForMap("SELECT * FROM pet_travel_trip WHERE id = ?", anchorId);
             } else if ("COMPLETED".equals(latest.get("status"))) {
                 Instant lastReturn = ((Timestamp) latest.get("return_at")).toInstant();
                 long daysSince = Duration.between(lastReturn, at).toDays();
@@ -390,25 +397,74 @@ public class TravelSouvenirService {
         );
         List<Map<String, Object>> pending = new ArrayList<>();
         List<Map<String, Object>> claimed = new ArrayList<>();
+        Map<String, Integer> claimedCountBySouvenir = new HashMap<>();
+        Map<String, Integer> pendingCountBySouvenir = new HashMap<>();
+        Map<String, String> latestDateBySouvenir = new HashMap<>();
         for (var r : rows) {
+            String souvenirId = (String) r.get("souvenir_id");
+            String obtainedDate = (String) r.get("obtained_date");
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", r.get("id"));
             item.put("petId", r.get("pet_id"));
             item.put("tripId", r.get("trip_id"));
-            item.put("souvenirId", r.get("souvenir_id"));
+            item.put("souvenirId", souvenirId);
             item.put("code", r.get("code"));
             item.put("name", r.get("name"));
             item.put("tier", r.get("tier"));
             item.put("cityName", r.get("city_name") == null ? "" : r.get("city_name"));
             item.put("description", r.get("description") == null ? "" : r.get("description"));
             item.put("imageUrl", r.get("image_url") == null ? "" : r.get("image_url"));
-            item.put("obtainedDate", r.get("obtained_date"));
+            item.put("obtainedDate", obtainedDate);
             Timestamp ca = (Timestamp) r.get("claimed_at");
             item.put("claimedAt", ca == null ? null : ca.toInstant().toString());
-            if ("PENDING".equals(r.get("status"))) pending.add(item);
-            else claimed.add(item);
+            if ("PENDING".equals(r.get("status"))) {
+                pending.add(item);
+                pendingCountBySouvenir.merge(souvenirId, 1, Integer::sum);
+            } else {
+                claimed.add(item);
+                claimedCountBySouvenir.merge(souvenirId, 1, Integer::sum);
+                latestDateBySouvenir.putIfAbsent(souvenirId, obtainedDate);
+            }
         }
-        return Map.of("pending", pending, "claimed", claimed);
+
+        // Full souvenir atlas: all enabled souvenirs, plus any disabled souvenir the user already owns.
+        var catalogRows = db.queryForList(
+            "SELECT id, code, name, tier, city_name, description, image_url, enabled, sort_order " +
+            "FROM travel_souvenir ORDER BY sort_order ASC, created_at ASC"
+        );
+        List<Map<String, Object>> catalog = new ArrayList<>();
+        int unlockedCount = 0;
+        for (var c : catalogRows) {
+            String sid = (String) c.get("id");
+            int owned = claimedCountBySouvenir.getOrDefault(sid, 0);
+            int pend = pendingCountBySouvenir.getOrDefault(sid, 0);
+            boolean enabled = boolVal(c.get("enabled"));
+            if (!enabled && owned == 0 && pend == 0) continue;
+            boolean unlocked = owned > 0;
+            if (unlocked) unlockedCount++;
+
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("souvenirId", sid);
+            entry.put("code", c.get("code"));
+            entry.put("name", c.get("name"));
+            entry.put("tier", c.get("tier"));
+            entry.put("cityName", c.get("city_name") == null ? "" : c.get("city_name"));
+            entry.put("description", c.get("description") == null ? "" : c.get("description"));
+            entry.put("imageUrl", c.get("image_url") == null ? "" : c.get("image_url"));
+            entry.put("unlocked", unlocked);
+            entry.put("ownedCount", owned);
+            entry.put("pendingCount", pend);
+            entry.put("latestObtainedDate", latestDateBySouvenir.getOrDefault(sid, ""));
+            catalog.add(entry);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("pending", pending);
+        out.put("claimed", claimed);
+        out.put("catalog", catalog);
+        out.put("unlockedCount", unlockedCount);
+        out.put("totalCount", catalog.size());
+        return out;
     }
 
     @Transactional

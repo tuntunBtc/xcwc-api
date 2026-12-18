@@ -2,7 +2,11 @@ package com.yanji;
 
 import java.io.*;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.*;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -100,6 +104,90 @@ public class PublicUploadService {
         }catch(PublicUploadFiles.LimitExceeded e){throw failure(HttpStatus.PAYLOAD_TOO_LARGE,"PUBLIC_UPLOAD_SIZE_INVALID");}
         catch(IOException e){throw failure(HttpStatus.SERVICE_UNAVAILABLE,"PUBLIC_UPLOAD_TEMPORARY_STORAGE_FAILED");}
         finally{remove(input);remove(readback);uploadSlots.release();}
+    }
+
+    private static boolean isAllowedAiImageHost(String host) {
+        if (host == null || host.isBlank()) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        if (h.equals("localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.contains("-internal.")) return false;
+        if (h.matches("^[0-9.:\\[\\]]+$")) return false;
+        return h.endsWith(".myqcloud.com")
+            || h.endsWith(".qcloud.la")
+            || h.endsWith(".tencentcos.cn")
+            || h.endsWith(".qcloudimg.com")
+            || h.endsWith(".tencentcloudapi.com")
+            || h.endsWith(".hunyuan.tencent.com")
+            || h.endsWith(".xinchengip.com");
+    }
+
+    public Uploaded persistRemoteAiImage(String sourceUrl) {
+        if (sourceUrl == null || sourceUrl.isBlank() || sourceUrl.length() > 2048) {
+            throw failure(HttpStatus.BAD_REQUEST, "AI_IMAGE_URL_INVALID");
+        }
+        URI uri;
+        try {
+            uri = URI.create(sourceUrl.trim());
+        } catch (IllegalArgumentException e) {
+            throw failure(HttpStatus.BAD_REQUEST, "AI_IMAGE_URL_INVALID");
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getUserInfo() != null || !isAllowedAiImageHost(uri.getHost())) {
+            throw failure(HttpStatus.BAD_REQUEST, "AI_IMAGE_HOST_NOT_ALLOWED");
+        }
+        var store = stores.getIfAvailable();
+        if (store == null || publicBase.isEmpty()) {
+            throw failure(HttpStatus.SERVICE_UNAVAILABLE, "OSS_UPLOAD_NOT_CONFIGURED");
+        }
+        Path input = null;
+        try {
+            HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .build();
+            HttpRequest req = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(20))
+                .GET()
+                .build();
+            HttpResponse<InputStream> res = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            if (res.statusCode() < 200 || res.statusCode() >= 300) {
+                throw failure(HttpStatus.BAD_GATEWAY, "AI_IMAGE_FETCH_FAILED");
+            }
+            input = temporary();
+            try (var source = res.body(); var target = Files.newOutputStream(input)) {
+                PublicUploadFiles.copy(source, target, 15L * 1024 * 1024);
+            }
+            if (Files.size(input) == 0) throw failure(HttpStatus.BAD_GATEWAY, "AI_IMAGE_FETCH_FAILED");
+            Media media = inspect(input);
+            if (!media.mime().startsWith("image/")) {
+                throw failure(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "PUBLIC_UPLOAD_FORMAT_UNSUPPORTED");
+            }
+            String id = UUID.randomUUID().toString().replace("-", "");
+            String filename = id + "." + media.extension();
+            String objectPath = java.time.ZonedDateTime.now(BEIJING).format(MONTH_PATH) + "/" + filename;
+            String objectKey = OssPublicUploadStore.PREFIX + objectPath;
+            String url = publicBase + READ_PATH + filename;
+            long size = Files.size(input);
+            String sha256 = PublicUploadFiles.sha256(input);
+            Long systemActorId = db.queryForObject("SELECT MIN(user_id) FROM sys_user", Long.class);
+            long actorId = systemActorId == null ? 1L : systemActorId;
+            store.putFile(objectPath, input, media.mime());
+            transactions.executeWithoutResult(status -> db.update(
+                "INSERT INTO public_operational_upload(id,filename,object_key,url,mime,width,height,size_bytes,sha256,actor_id,status) VALUES(?,?,?,?,?,?,?,?,?,?,'READY')",
+                id, filename, objectKey, url, media.mime(), media.width(), media.height(), size, sha256, actorId
+            ));
+            return new Uploaded(id, url, media.mime(), media.width(), media.height(), size, sha256);
+        } catch (RegistrationService.Failure f) {
+            throw f;
+        } catch (PublicUploadFiles.LimitExceeded e) {
+            throw failure(HttpStatus.PAYLOAD_TOO_LARGE, "PUBLIC_UPLOAD_SIZE_INVALID");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw failure(HttpStatus.BAD_GATEWAY, "AI_IMAGE_FETCH_FAILED");
+        } catch (IOException | RuntimeException e) {
+            LoggerFactory.getLogger(getClass()).warn("Persist AI image failed: {}", e.getMessage());
+            throw failure(HttpStatus.BAD_GATEWAY, "AI_IMAGE_PERSIST_FAILED");
+        } finally {
+            remove(input);
+        }
     }
     public Metadata metadata(String filename) {
         try{PublicUploadStore.checkedFilename(filename);}catch(IllegalArgumentException e){throw failure(HttpStatus.NOT_FOUND,"PUBLIC_UPLOAD_NOT_FOUND");}
