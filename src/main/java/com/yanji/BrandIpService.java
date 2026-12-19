@@ -47,7 +47,8 @@ public class BrandIpService {
         }
         return normalized;
     }
-    private Map<String,Object> revision(String id){var rows=db.queryForList("SELECT * FROM brand_ip_revision WHERE character_id=?",id);return rows.isEmpty()?Map.of("draft_revision",0,"state_revision",0,"updated_at",""):rows.getFirst();}
+    private Map<String,Object> revision(String id){var rows=db.queryForList("SELECT * FROM brand_ip_revision WHERE character_id=?",id);if(rows.isEmpty()){var fallback=new HashMap<String,Object>();fallback.put("draft_revision",0);fallback.put("state_revision",0);fallback.put("updated_at","");fallback.put("deleted_at",null);return fallback;}return rows.getFirst();}
+    private Set<String> deletedIds(){return new HashSet<>(db.queryForList("SELECT character_id FROM brand_ip_revision WHERE deleted_at IS NOT NULL",String.class));}
     private String draftToken(JsonNode doc,String id){return revision(id).get("draft_revision")+":"+RegistrationService.digest(content.encode(normalized(doc,id)));}
     private String stateToken(JsonNode live,String id){var r=BrandIpContent.character(live,id);return revision(id).get("state_revision")+":"+(r==null?"new":r.path("adoptionEnabled").asBoolean()?"listed":"delisted");}
     private void check(String expected,String actual){if(!Objects.equals(expected,actual))throw ContentService.failure(HttpStatus.CONFLICT,"CONTENT_VERSION_CONFLICT");}
@@ -68,7 +69,10 @@ public class BrandIpService {
         out.put("backgroundAssetId",r.path("backgroundAssetId").asText(null));
         out.put("status",released==null?"new":released.path("adoptionEnabled").asBoolean()?"listed":"delisted");
         out.put("dirty",released==null||!normalizedForComparison(doc,id).equals(normalizedForComparison(live,id)));
-        out.put("draftVersion",draftToken(doc,id));out.put("stateVersion",stateToken(live,id));out.put("updatedAt",revision(id).get("updated_at").toString());
+        var rev=revision(id);
+        Object deletedAt=rev.get("deleted_at");
+        out.put("draftVersion",draftToken(doc,id));out.put("stateVersion",stateToken(live,id));out.put("updatedAt",Objects.toString(rev.get("updated_at"),""));
+        out.put("deleted",deletedAt!=null);out.put("deletedAt",deletedAt==null?"":deletedAt.toString());
         var expressions=new ArrayList<Map<String,Object>>();int count=0;
         for(int i=0;i<BrandIpContent.STATES.size();i++){
             String type=BrandIpContent.STATES.get(i);String asset=l==null?"":l.path("slots").path(type).asText();
@@ -85,21 +89,35 @@ public class BrandIpService {
         return out;
     }
     public Map<String,Object> list(String query,String city,String status,String brandIpId,int page,int size){
+        return list(query,city,status,brandIpId,"",page,size);
+    }
+    public Map<String,Object> list(String query,String city,String status,String brandIpId,String deleted,int page,int size){
         access.require("brand:read");var d=draft();var live=content.published();var items=new ArrayList<Map<String,Object>>();var cities=new TreeSet<String>();
         cities.addAll(BrandCityCodes.names());
+        Set<String> deletedSet=deletedIds();
+        String deletedMode=Objects.toString(deleted,"").trim().toLowerCase(Locale.ROOT);
         String needle=Objects.toString(query,"").trim().toLowerCase(Locale.ROOT);
         String cityFilter=displayCity(Objects.toString(city,""));
         String exactId=Objects.toString(brandIpId,"");
+        int deletedCount=0;
         var matching=new ArrayList<String>();
         for(var r:d.path("characters")){
             String id=r.path("id").asText(),c=displayCity(r.path("brand").path("cityName").asText());if(!c.isBlank())cities.add(c);
-            if(!exactId.isEmpty()&&!exactId.equals(id))continue;
+            boolean isDeleted=deletedSet.contains(id);
+            if(isDeleted)deletedCount++;
+            if(!exactId.isEmpty()){
+                if(!exactId.equals(id))continue;
+            }else if("only".equals(deletedMode)){
+                if(!isDeleted)continue;
+            }else if(!"all".equals(deletedMode)){
+                if(isDeleted)continue;
+            }
             var published=BrandIpContent.character(live,id);String currentStatus=published==null?"new":published.path("adoptionEnabled").asBoolean()?"listed":"delisted";
             if((needle.isEmpty()||(r.path("name").asText()+" "+r.path("code").asText()+" "+id).toLowerCase(Locale.ROOT).contains(needle))&&(cityFilter.isEmpty()||cityFilter.equals(c))&&(status==null||status.isEmpty()||status.equals(currentStatus)))matching.add(id);
         }
         size=Math.max(1,Math.min(100,size));int from=(int)Math.min(matching.size(),(long)Math.max(0,page-1)*size);
         for(String id:matching.subList(from,Math.min(matching.size(),from+size)))items.add(describe(d,live,id));
-        return Map.of("items",items,"total",matching.size(),"cities",cities);
+        return Map.of("items",items,"total",matching.size(),"cities",cities,"deletedCount",deletedCount);
     }
     private static String displayCity(String city) {
         return BrandCityCodes.code(city)==null?city:BrandCityCodes.name(city);
@@ -220,11 +238,20 @@ public class BrandIpService {
     // The inner publication joins this transaction. Read the latest committed version after taking the workspace lock.
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Map<String,Object> action(String id,String action,String draftVersion,String stateVersion,String requestId,String releaseId){
-        if(action==null||!Set.of("publish","list","delist","rollback").contains(action))throw ContentRules.fail("INVALID_IP_ACTION");
-        var actor=access.require(switch(action){case "list","delist"->"brand:status";case "rollback"->"brand:rollback";default->"brand:publish";});
+        if(action==null||!Set.of("publish","list","delist","rollback","restore").contains(action))throw ContentRules.fail("INVALID_IP_ACTION");
+        var actor=access.require(switch(action){case "list","delist"->"brand:status";case "rollback"->"brand:rollback";case "restore"->"brand:edit";default->"brand:publish";});
         var work=lock();var d=lockedDraft(work);var live=content.published();role(d,id);
         String hash=RegistrationService.digest(content.encode(Arrays.asList("brand-command",id,action,draftVersion,stateVersion,releaseId)));
         var replay=content.replay(actor.id(),requestId,hash);if(replay!=null)return replay;
+        if(action.equals("restore")){
+            check(draftVersion,draftToken(d,id));
+            if(db.queryForObject("SELECT COUNT(*) FROM brand_ip_revision WHERE character_id=?",Integer.class,id)==0)db.update("INSERT INTO brand_ip_revision(character_id) VALUES(?)",id);
+            db.update("UPDATE brand_ip_revision SET deleted_at=NULL,draft_revision=draft_revision+1,updated_at=CURRENT_TIMESTAMP WHERE character_id=?",id);
+            content.audit(actor,"BRAND_IP_RESTORE",id);
+            Map<String,Object> result=Map.of("restored",true,"id",id);
+            db.update("INSERT INTO content_command(actor_id,request_id,payload_hash,result_json) VALUES(?,?,?,?)",actor.id(),content.requestKey(requestId),hash,content.encode(result));
+            return result;
+        }
         check(stateVersion,stateToken(live,id));
         boolean first=BrandIpContent.character(live,id)==null;
         if(action.equals("publish")||(action.equals("list")&&first)){check(draftVersion,draftToken(d,id));validateCity(d,id);}
@@ -246,9 +273,18 @@ public class BrandIpService {
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public void delete(String id,String expected){
         var actor=access.require("brand:edit");var workspace=lock();var d=lockedDraft(workspace);check(expected,draftToken(d,id));
-        if(BrandIpContent.character(content.published(),id)!=null||db.queryForObject("SELECT COUNT(*) FROM content_entity WHERE character_id=?",Integer.class,id)>0||db.queryForObject("SELECT COUNT(*) FROM brand_ip_history WHERE character_id=?",Integer.class,id)>0)throw ContentRules.fail("PUBLISHED_ITEM_CANNOT_BE_DELETED");
+        role(d,id);
+        var published=BrandIpContent.character(content.published(),id);
+        if(published!=null&&published.path("adoptionEnabled").asBoolean())throw ContentRules.fail("PUBLISHED_ITEM_CANNOT_BE_DELETED");
         if(shop.hasExplicitBrandIpLink(id))throw ContentService.failure(HttpStatus.CONFLICT,"BRAND_IP_LINKED_TO_SHOP_PRODUCTS");
-        String lookId=role(d,id).path("defaultAppearanceId").asText();
+        boolean hasHistory=published!=null||db.queryForObject("SELECT COUNT(*) FROM brand_ip_history WHERE character_id=?",Integer.class,id)>0;
+        if(hasHistory){
+            if(db.queryForObject("SELECT COUNT(*) FROM brand_ip_revision WHERE character_id=?",Integer.class,id)==0)db.update("INSERT INTO brand_ip_revision(character_id) VALUES(?)",id);
+            db.update("UPDATE brand_ip_revision SET deleted_at=CURRENT_TIMESTAMP,draft_revision=draft_revision+1,updated_at=CURRENT_TIMESTAMP WHERE character_id=?",id);
+            content.audit(actor,"BRAND_IP_SOFT_DELETE",id);
+            return;
+        }
+        if(db.queryForObject("SELECT COUNT(*) FROM content_entity WHERE character_id=?",Integer.class,id)>0)throw ContentRules.fail("IP_HAS_MAPPED_ENTITIES");
         for(var a:d.path("accessories"))for(var fit:a.path("compatible"))if(fit.path("characterId").asText().equals(id))throw ContentRules.fail("ASSET_STILL_REFERENCED");
         for(String group:List.of("characters","appearances")){var arr=d.withArray(group);for(int i=arr.size()-1;i>=0;i--)if((group.equals("characters")?arr.get(i).path("id").asText().equals(id):arr.get(i).path("characterId").asText().equals(id)))arr.remove(i);}
         write(d);content.audit(actor,"BRAND_IP_DELETE_DRAFT",id);

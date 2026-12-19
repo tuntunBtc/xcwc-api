@@ -17,6 +17,12 @@ import org.springframework.stereotype.Service;
 public class AnalyticsService {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
     private static final List<String> PAGES = List.of("home", "city", "shop", "profile", "adopt", "photo", "wardrobe", "flock");
+    private static final List<String> EVENTS = List.of(
+        "app_launch", "enter_nest", "adopt_success", "step_supply",
+        "ai_doodle_photo", "ar_open", "ar_photo",
+        "diary_open", "diary_write", "diary_letter", "shop_click"
+    );
+    private static final List<String> SOURCES = List.of("standee", "box", "nfc", "share", "direct", "other");
     private static final int RETENTION_DAYS = 90;
     private final JdbcTemplate jdbc;
     private final AtomicReference<LocalDate> lastCleanupDay = new AtomicReference<>();
@@ -27,6 +33,52 @@ public class AnalyticsService {
     public record PageViews(String page, long pageViews) {}
     public record AgentView(String page, String userAgent, Instant viewedAt) {}
     public record Summary(LocalDate from, LocalDate to, List<Daily> daily, List<PageViews> pages, List<AgentView> recentAgents) {}
+    public record FunnelDaily(LocalDate date, long dau, long events) {}
+    public record FunnelCount(String key, long count, long uniqueSessions) {}
+    public record FunnelSummary(LocalDate from, LocalDate to, List<FunnelDaily> daily, List<FunnelCount> byEvent, List<FunnelCount> bySource) {}
+
+    public void recordEvent(String eventName, String source, String sessionId, String userId, String characterId, String metaJson) {
+        if (eventName == null || !EVENTS.contains(eventName) || sessionId == null || !sessionId.matches("[a-f0-9]{32}")) return;
+        String safeSource = (source != null && SOURCES.contains(source)) ? source : "direct";
+        String safeUser = (userId != null && userId.matches("[a-f0-9]{32}")) ? userId : null;
+        String safeChar = (characterId != null && characterId.matches("[a-f0-9]{32}")) ? characterId : null;
+        String safeMeta = (metaJson != null && !metaJson.isBlank())
+            ? metaJson.substring(0, Math.min(metaJson.length(), 500)) : null;
+        Instant now = Instant.now();
+        LocalDate today = now.atZone(BUSINESS_ZONE).toLocalDate();
+        cleanup(today);
+        jdbc.update(
+            "INSERT INTO analytics_funnel_event(id,event_date,event_name,source,session_hash,user_id,character_id,meta_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            UUID.randomUUID().toString().replace("-", ""), today, eventName, safeSource,
+            RegistrationService.digest(sessionId), safeUser, safeChar, safeMeta, Timestamp.from(now));
+    }
+
+    public FunnelSummary funnelSummary(LocalDate from, LocalDate to) {
+        LocalDate today = LocalDate.now(BUSINESS_ZONE);
+        cleanup(today);
+        if (from == null) from = today.minusDays(6);
+        if (to == null) to = today;
+        if (from.isAfter(to) || from.isBefore(today.minusDays(RETENTION_DAYS - 1)) || to.isAfter(today))
+            throw new IllegalArgumentException("日期范围须在最近 90 天内，且结束日期不能晚于今天");
+        List<FunnelDaily> observed = jdbc.query(
+            "SELECT event_date, COUNT(DISTINCT session_hash) AS dau, COUNT(*) AS events FROM analytics_funnel_event WHERE event_date BETWEEN ? AND ? GROUP BY event_date ORDER BY event_date",
+            (rs, row) -> new FunnelDaily(rs.getDate("event_date").toLocalDate(), rs.getLong("dau"), rs.getLong("events")),
+            java.sql.Date.valueOf(from), java.sql.Date.valueOf(to));
+        Map<LocalDate, FunnelDaily> byDate = new HashMap<>();
+        for (FunnelDaily d : observed) byDate.put(d.date(), d);
+        List<FunnelDaily> daily = new ArrayList<>();
+        for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1))
+            daily.add(byDate.getOrDefault(day, new FunnelDaily(day, 0, 0)));
+        List<FunnelCount> byEvent = jdbc.query(
+            "SELECT event_name, COUNT(*) AS cnt, COUNT(DISTINCT session_hash) AS uniq FROM analytics_funnel_event WHERE event_date BETWEEN ? AND ? GROUP BY event_name ORDER BY cnt DESC, event_name",
+            (rs, row) -> new FunnelCount(rs.getString("event_name"), rs.getLong("cnt"), rs.getLong("uniq")),
+            java.sql.Date.valueOf(from), java.sql.Date.valueOf(to));
+        List<FunnelCount> bySource = jdbc.query(
+            "SELECT source, COUNT(*) AS cnt, COUNT(DISTINCT session_hash) AS uniq FROM analytics_funnel_event WHERE event_date BETWEEN ? AND ? GROUP BY source ORDER BY cnt DESC, source",
+            (rs, row) -> new FunnelCount(rs.getString("source"), rs.getLong("cnt"), rs.getLong("uniq")),
+            java.sql.Date.valueOf(from), java.sql.Date.valueOf(to));
+        return new FunnelSummary(from, to, daily, byEvent, bySource);
+    }
 
     public void record(String page, String sessionId, String userAgent) {
         if (!PAGES.contains(page) || sessionId == null || !sessionId.matches("[a-f0-9]{32}")) return;
@@ -44,6 +96,7 @@ public class AnalyticsService {
         synchronized (lastCleanupDay) {
             if (today.equals(lastCleanupDay.get())) return;
             jdbc.update("DELETE FROM analytics_page_view WHERE visit_date < ?", java.sql.Date.valueOf(today.minusDays(RETENTION_DAYS - 1)));
+            jdbc.update("DELETE FROM analytics_funnel_event WHERE event_date < ?", java.sql.Date.valueOf(today.minusDays(RETENTION_DAYS - 1)));
             lastCleanupDay.set(today);
         }
     }

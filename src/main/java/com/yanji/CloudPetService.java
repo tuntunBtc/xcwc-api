@@ -27,6 +27,7 @@ public class CloudPetService {
     }
     public record Command(String requestId, String expectedVersion, String action, String nickname, String expectedDate) {}
     public record Adoption(String requestId, String birdId, String nickname) {}
+    public record CharacterAdoption(String requestId, String characterId, String nickname) {}
     private RegistrationService.Failure fail(HttpStatus status,String code) {
         return new RegistrationService.Failure(status,code,code);
     }
@@ -174,6 +175,55 @@ public class CloudPetService {
         Instant at=now();initialize(adopted.bindingId(),at);
         jdbc.update("UPDATE app_user SET cloud_pet_enabled=TRUE,state_version=state_version+1 WHERE id=?",user);
         var result=new LinkedHashMap<String,Object>();result.put("outcome","SUCCEEDED");result.put("created",created);
+        result.put("pet",view(user,adopted.bindingId(),binding(user,adopted.bindingId()),state(adopted.bindingId(),at),at));result.put("wallet",wallet(user));
+        return record(user,input.requestId(),digest,result,at);
+    }
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public Map<String,Object> adoptCharacter(String auth,CharacterAdoption input) {
+        if(input.characterId()==null||!input.characterId().matches("[0-9a-f]{32}"))throw fail(HttpStatus.BAD_REQUEST,"INVALID_CHARACTER_ID");
+        requestId(input.requestId());String name=nickname(input.nickname());String user=lock(auth);
+        String digest=hash(List.of("ADOPT_CHARACTER",input.characterId(),name));var prior=replay(user,input.requestId(),digest);if(prior!=null)return prior;
+        var publications=jdbc.queryForList("SELECT r.payload FROM content_workspace w JOIN content_release r ON r.id=w.published_id WHERE w.id=1",String.class);
+        if(publications.isEmpty())throw fail(HttpStatus.NOT_FOUND,"CHARACTER_NOT_FOUND");
+        com.fasterxml.jackson.databind.JsonNode matched=null;
+        try {
+            var config=json.readTree(publications.getFirst());
+            for(var role:config.path("characters")){
+                if(input.characterId().equals(role.path("id").asText())){matched=role;break;}
+            }
+        } catch(Exception e){throw new IllegalStateException(e);}
+        if(matched==null)throw fail(HttpStatus.NOT_FOUND,"CHARACTER_NOT_FOUND");
+        if(!matched.path("adoptionEnabled").asBoolean(false))throw fail(HttpStatus.CONFLICT,"CHARACTER_ADOPTION_CLOSED");
+        Instant at=now();
+        var existingOpen=jdbc.queryForList(
+            "SELECT bb.id FROM bird_binding bb JOIN bird b ON b.id=bb.bird_id JOIN content_entity ce ON ce.bird_id=b.id WHERE bb.user_id=? AND bb.released_at IS NULL AND b.batch_no='OPEN_ADOPT' AND ce.character_id=? ORDER BY bb.created_at DESC LIMIT 1",
+            String.class, user, input.characterId());
+        if(!existingOpen.isEmpty()){
+            String existingPetId=existingOpen.getFirst();
+            initialize(existingPetId,at);
+            var result=new LinkedHashMap<String,Object>();result.put("outcome","SUCCEEDED");result.put("created",false);result.put("openAdopt",true);
+            result.put("pet",view(user,existingPetId,binding(user,existingPetId),state(existingPetId,at),at));result.put("wallet",wallet(user));
+            return record(user,input.requestId(),digest,result,at);
+        }
+        String birdId=users.randomKey(16);
+        String charName=matched.path("name").asText("小鸟");
+        String charCode=matched.path("code").asText("BIRD");
+        String cityName=matched.path("brand").path("cityName").asText("");
+        if(cityName.isEmpty())cityName=matched.path("city").asText("");
+        String cityCode=BrandCityCodes.code(cityName);
+        if(cityCode==null)cityCode="";
+        String imagePath=matched.path("avatarUrl").asText("");
+        if(imagePath.isEmpty())imagePath=matched.path("imageUrl").asText("");
+        jdbc.update(
+            "INSERT INTO bird(id,type_id,name,claim_hash,created_at,city_code,city_name,type_name,skin_id,skin_name,batch_no,bird_code,ip_code,code_city,image_path) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            birdId, charCode, charName, users.randomKey(32), ts(at),
+            cityCode, cityName, charName, "default", "默认款", "OPEN_ADOPT", null, null, null, imagePath);
+        jdbc.update("INSERT INTO content_entity(bird_id,character_id) VALUES(?,?)", birdId, input.characterId());
+        var adopted=users.adopt(auth,birdId,"open_"+users.randomKey(16),name);
+        boolean created=jdbc.queryForObject("SELECT COUNT(*) FROM pet_state WHERE binding_id=?",Integer.class,adopted.bindingId())==0;
+        initialize(adopted.bindingId(),at);
+        jdbc.update("UPDATE app_user SET cloud_pet_enabled=TRUE,state_version=state_version+1 WHERE id=?",user);
+        var result=new LinkedHashMap<String,Object>();result.put("outcome","SUCCEEDED");result.put("created",created);result.put("openAdopt",true);
         result.put("pet",view(user,adopted.bindingId(),binding(user,adopted.bindingId()),state(adopted.bindingId(),at),at));result.put("wallet",wallet(user));
         return record(user,input.requestId(),digest,result,at);
     }

@@ -44,9 +44,10 @@ public class AdminAdoptionController {
             @RequestParam(defaultValue = "") String userId,
             @RequestParam(defaultValue = "") String source,
             @RequestParam(defaultValue = "") String hasBird,
+            @RequestParam(defaultValue = "") String envVersion,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return service.listUsers(userId, source, hasBird, page, size);
+        return service.listUsers(userId, source, hasBird, envVersion, page, size);
     }
 
     @GetMapping("/users/{userId}")

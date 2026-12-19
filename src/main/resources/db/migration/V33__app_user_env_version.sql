@@ -1,0 +1,1 @@
+ALTER TABLE app_user ADD COLUMN last_env_version VARCHAR(16) NULL DEFAULT NULL;

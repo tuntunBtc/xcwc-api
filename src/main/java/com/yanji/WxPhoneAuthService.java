@@ -31,6 +31,10 @@ public class WxPhoneAuthService {
     public record Result(String token, String userId, Instant expiresAt, String phoneMasked) {}
 
     public Result login(String code, String phoneCode) {
+        return login(code, phoneCode, null);
+    }
+
+    public Result login(String code, String phoneCode, String envVersion) {
         if (!props.phoneLoginEnabled) throw new RegistrationService.Failure(HttpStatus.SERVICE_UNAVAILABLE,
             "WX_PHONE_UNCONFIGURED", "手机号登录尚未开放，请使用微信登录");
         // Verify the identity before the chargeable phone lookup. Network calls never hold a DB transaction.
@@ -38,6 +42,7 @@ public class WxPhoneAuthService {
         var phone = phoneClient.call(phoneCode);
         return transaction.execute(status -> {
             String userId = registration.ensureUserByOpenid(identity.openid());
+            registration.recordEnvVersion(userId, envVersion);
             jdbc.queryForObject("SELECT id FROM app_user WHERE id=? FOR UPDATE", String.class, userId);
             Timestamp now = Timestamp.from(Instant.now());
             if (jdbc.queryForList("SELECT user_id FROM user_verified_phone WHERE user_id=?", userId).isEmpty()) {

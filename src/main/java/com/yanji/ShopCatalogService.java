@@ -50,13 +50,15 @@ public class ShopCatalogService {
                           String purchaseUrl, int sortOrder, ImageRect cartHotspot, ImageRect coverCrop, ImageRect detailCrop,
                           ImageRect closeHotspot, String description, Integer sales, Integer stock,
                           BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode,
-                          @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String brandIpId) {
+                          @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String brandIpId,
+                          String weidianPath) {
         public Product {
             cityCode = cityCode == null ? "" : cityCode.toLowerCase(Locale.ROOT);
             badge = badge == null ? "" : badge;
             spec = spec == null ? "" : spec;
             galleryImages = galleryImages == null ? List.of() : List.copyOf(galleryImages);
             ipCode = (ipCode == null || ipCode.isBlank()) ? null : ipCode.strip().toUpperCase(Locale.ROOT);
+            weidianPath = (weidianPath == null || weidianPath.isBlank()) ? null : weidianPath.strip();
         }
 
         @JsonProperty(value = "cityKey", access = JsonProperty.Access.READ_ONLY)
@@ -76,7 +78,7 @@ public class ShopCatalogService {
                          String purchaseUrl, Integer sortOrder, Boolean enabled, ImageRect cartHotspot, ImageRect coverCrop, ImageRect detailCrop,
                          ImageRect closeHotspot, String description, Integer sales, Integer stock,
                          BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode,
-                         String brandIpId) {}
+                         String brandIpId, String weidianPath) {}
     record BannerConfig(String id, String imageUrl, String alt, Integer sortOrder, Boolean enabled) {}
     private record Snapshot(Map<String, ShopProductOverrides.Entry> products, List<Banner> banners) {}
 
@@ -137,6 +139,7 @@ public class ShopCatalogService {
                 ipCode(p.ipCode());
                 require(p.brandIpId() == null || validBrandIpId(p.brandIpId()), "品牌 IP ID 格式不正确");
                 productImage(p.coverImageUrl()); productImage(p.detailImageUrl()); purchase(p.purchaseUrl());
+                weidianPath(p.weidianPath());
             }
             for (BannerConfig b : config.banners()) {
                 require(b != null, "轮播图不可为空");
@@ -164,7 +167,8 @@ public class ShopCatalogService {
                     seed != null && !configured.has("spec") ? seed.spec() : p.spec(),
                     seed != null && !configured.has("galleryImages") ? seed.galleryImages() : galleryImages(p.galleryImages()),
                     seed != null && !configured.has("ipCode") ? seed.ipCode() : ipCode(p.ipCode()),
-                    seed != null && !configured.has("brandIpId") ? seed.brandIpId() : p.brandIpId());
+                    seed != null && !configured.has("brandIpId") ? seed.brandIpId() : p.brandIpId(),
+                    seed != null && !configured.has("weidianPath") ? seed.weidianPath() : weidianPath(p.weidianPath()));
                 initial.put(item.id(), new ShopProductOverrides.Entry(item, !Boolean.FALSE.equals(p.enabled()), false, 0));
             }
             var visibleBanners = config.banners().stream().filter(b -> !Boolean.FALSE.equals(b.enabled()))
@@ -334,6 +338,15 @@ public class ShopCatalogService {
         URI uri = URI.create(value);
         require("https".equals(uri.getScheme()) && uri.getHost() != null && PURCHASE_HOSTS.contains(uri.getHost()) && uri.getUserInfo() == null
             && (uri.getPort() == -1 || uri.getPort() == 443), "购买链接须为受支持的 HTTPS 淘宝域名");
+    }
+    static String weidianPath(String value) {
+        if (value == null || value.isBlank()) return null;
+        String trimmed = value.strip();
+        text(trimmed, 256, false, "微店商品 Path");
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        require(!lower.startsWith("http://") && !lower.startsWith("https://"),
+            "微店商品 Path 须为小程序页面路径（如 pages/item/index?itemId=...），请勿填写网页链接");
+        return trimmed;
     }
     static ShopFailure invalid(String message) { return new ShopFailure(400, "INVALID_SHOP_QUERY", message); }
     static ShopFailure notFound() { return new ShopFailure(404, "SHOP_PRODUCT_NOT_FOUND", "商品不存在或已下架"); }

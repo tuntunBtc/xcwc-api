@@ -130,6 +130,14 @@ public class RegistrationService {
         return id;
     }
 
+    /** 记录小程序客户端上报的运行版本（develop / trial / release），仅用于运营排查，不用于鉴权。 */
+    public void recordEnvVersion(String userId, String envVersion) {
+        if (userId == null || envVersion == null) return;
+        String normalized = envVersion.strip().toLowerCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("develop", "trial", "release").contains(normalized)) return;
+        jdbc.update("UPDATE app_user SET last_env_version=? WHERE id=?", normalized, userId);
+    }
+
     /** 为已存在的用户下发登录令牌（微信登录复用账号体系）。 */
     public Session issueSessionForUser(String userId) {
         String username = jdbc.queryForObject("SELECT username FROM app_user WHERE id=?", String.class, userId);

@@ -14,10 +14,10 @@ public class WxAuthController {
     private final WxAuthService service;
     public WxAuthController(WxAuthService service) { this.service = service; }
 
-    public record LoginBody(@NotBlank @Size(max = 512) String code) {}
+    public record LoginBody(@NotBlank @Size(max = 512) String code, @Size(max = 16) String envVersion) {}
 
     @PostMapping("/auth/wx-login")
     public WxAuthService.LoginResult login(@Valid @RequestBody LoginBody body) {
-        return service.login(body.code());
+        return service.login(body.code(), body.envVersion());
     }
 }

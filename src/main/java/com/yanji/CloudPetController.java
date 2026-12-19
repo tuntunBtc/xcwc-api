@@ -36,6 +36,13 @@ public class CloudPetController {
         boolean created=Boolean.TRUE.equals(result.get("created"))&&!Boolean.TRUE.equals(result.get("replayed"));
         return ResponseEntity.status(created?201:200).location(URI.create(links.bird()+"/me/pets/"+pet.get("petId"))).body(result);
     }
+    @PostMapping("/pets/adopt-character")
+    public ResponseEntity<?> adoptCharacter(@RequestHeader(value="Authorization",required=false) String auth,@RequestBody JsonNode body){
+        var result=pets.adoptCharacter(auth,parse(body,CloudPetService.CharacterAdoption.class));
+        var pet=(Map<?,?>)result.get("pet");
+        boolean created=Boolean.TRUE.equals(result.get("created"))&&!Boolean.TRUE.equals(result.get("replayed"));
+        return ResponseEntity.status(created?201:200).location(URI.create(links.bird()+"/me/pets/"+pet.get("petId"))).body(result);
+    }
     @PostMapping("/pets/{petId}/actions")
     public Map<String,Object> action(@RequestHeader(value="Authorization",required=false) String auth,@PathVariable String petId,@RequestBody JsonNode body){return pets.act(auth,petId,parse(body,CloudPetService.Command.class));}
     @PostMapping("/pets/{petId}/release")

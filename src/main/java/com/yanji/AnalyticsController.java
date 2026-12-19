@@ -23,6 +23,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class AnalyticsController {
     public record PageView(@NotNull @Pattern(regexp = "home|city|shop|profile|adopt|photo|wardrobe|flock") String page,
                            @NotNull @Pattern(regexp = "[a-f0-9]{32}") String sessionId) {}
+    public record FunnelEvent(
+        @NotNull @Pattern(regexp = "app_launch|enter_nest|adopt_success|step_supply|ai_doodle_photo|ar_open|ar_photo|diary_open|diary_write|diary_letter|shop_click") String event,
+        @Pattern(regexp = "standee|box|nfc|share|direct|other") String source,
+        @NotNull @Pattern(regexp = "[a-f0-9]{32}") String sessionId,
+        String userId,
+        String characterId,
+        String metaJson
+    ) {}
 
     private final AnalyticsService analytics;
     private final String adminToken;
@@ -36,6 +44,25 @@ public class AnalyticsController {
     public ResponseEntity<Void> pageView(@Valid @RequestBody PageView body, HttpServletRequest request) {
         analytics.record(body.page(), body.sessionId(), request.getHeader("User-Agent"));
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/bird/v1/analytics/events")
+    public ResponseEntity<Void> funnelEvent(@Valid @RequestBody FunnelEvent body) {
+        analytics.recordEvent(body.event(), body.source(), body.sessionId(), body.userId(), body.characterId(), body.metaJson());
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/admin/v1/bird/analytics/funnel")
+    public ResponseEntity<?> funnelSummary(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                           @RequestParam(required = false) LocalDate from,
+                                           @RequestParam(required = false) LocalDate to) {
+        ResponseEntity<?> denied = authorize(authorization);
+        if (denied != null) return denied;
+        try {
+            return ResponseEntity.ok(analytics.funnelSummary(from, to));
+        } catch (IllegalArgumentException error) {
+            return ResponseEntity.badRequest().body(Map.of("code", "INVALID_DATE_RANGE", "message", error.getMessage()));
+        }
     }
 
     @GetMapping("/admin/v1/bird/analytics")

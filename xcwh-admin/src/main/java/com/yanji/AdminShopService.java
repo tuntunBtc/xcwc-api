@@ -53,7 +53,8 @@ class AdminShopService {
     record Write(String id, String title, String cityCode, String cityName, String description, BigDecimal price,
                  BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode,
                  @JsonDeserialize(using = BrandLinkInput.class) BrandLink brandIpId,
-                 String coverImageUrl, String detailImageUrl, String purchaseUrl, BigDecimal sales, BigDecimal stock,
+                 String coverImageUrl, String detailImageUrl, String purchaseUrl, String weidianPath,
+                 BigDecimal sales, BigDecimal stock,
                  BigDecimal sortOrder, Boolean enabled, BigDecimal expectedVersion) {}
 
     record Status(Boolean enabled, BigDecimal expectedVersion) {}
@@ -61,7 +62,8 @@ class AdminShopService {
     record Item(String id, String title, String cityCode, String cityName, String description, BigDecimal price,
                 BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode,
                 String brandIpId, String brandIpCode, String resolvedBrandIpId,
-                String coverImageUrl, String detailImageUrl, String purchaseUrl, Integer sales, Integer stock,
+                String coverImageUrl, String detailImageUrl, String purchaseUrl, String weidianPath,
+                Integer sales, Integer stock,
                 int sortOrder, boolean enabled, long version) {}
 
     record Page(List<Item> items, int total, int page, int pageSize, List<City> cities, List<IpOption> ipCodes) {}
@@ -204,6 +206,7 @@ class AdminShopService {
             description(description);
             String purchaseUrl = command.purchaseUrl() == null || command.purchaseUrl().isBlank() ? null : command.purchaseUrl().strip();
             purchase(purchaseUrl);
+            String weidianPath = weidianPath(command.weidianPath());
             productImage(command.coverImageUrl());
             productImage(command.detailImageUrl());
             BigDecimal originalPrice = optionalPrice(command.originalPrice());
@@ -231,7 +234,7 @@ class AdminShopService {
                 price(command.price()), command.coverImageUrl(), command.detailImageUrl(), purchaseUrl, order == null ? 0 : order,
                 sameDetail ? before.cartHotspot() : hotspot(null), sameCover ? before.coverCrop() : crop(null),
                 sameDetail ? before.detailCrop() : crop(null), sameDetail ? before.closeHotspot() : closeHotspot(null),
-                description, sales, stock, originalPrice, badge, spec, galleryImages, ipCode, brandIpId);
+                description, sales, stock, originalPrice, badge, spec, galleryImages, ipCode, brandIpId, weidianPath);
         } catch (IllegalArgumentException error) {
             throw invalidProduct(error.getMessage());
         }
@@ -297,7 +300,7 @@ class AdminShopService {
         return new Item(p.id(), p.title(), p.cityKey(), p.cityName(), p.description(), p.price(),
             p.originalPrice(), p.badge(), p.spec(), p.galleryImages(), p.ipCode(),
             p.brandIpId(), linked == null ? null : linked.code(), linked == null ? null : linked.brandIpId(), p.coverImageUrl(),
-            p.detailImageUrl(), p.purchaseUrl(), p.sales(), p.stock(), p.sortOrder(), entry.enabled(), entry.version());
+            p.detailImageUrl(), p.purchaseUrl(), p.weidianPath(), p.sales(), p.stock(), p.sortOrder(), entry.enabled(), entry.version());
     }
 
     private static Integer integer(BigDecimal value, String field) {

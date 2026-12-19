@@ -122,10 +122,25 @@ public class AdminAdoptionService {
 
     private static String sourceLabel(String code) {
         return switch (code) {
-            case "OFFICIAL" -> "正式小程序";
+            case "OFFICIAL" -> "主体小程序";
             case "TEST" -> "独立测试号";
             case "OTHER" -> "其他微信端";
             default -> "账号密码";
+        };
+    }
+
+    private static String normalizeEnvVersion(Object raw) {
+        if (raw == null) return "";
+        String v = raw.toString().strip().toLowerCase(Locale.ROOT);
+        return Set.of("develop", "trial", "release").contains(v) ? v : "";
+    }
+
+    private static String envVersionLabel(String env) {
+        return switch (env) {
+            case "develop" -> "开发版";
+            case "trial" -> "体验版";
+            case "release" -> "正式版";
+            default -> "未记录";
         };
     }
 
@@ -249,18 +264,22 @@ public class AdminAdoptionService {
     }
 
     public Map<String, Object> listUsers(String userIdQuery, String sourceFilter, String hasBirdFilter, int page, int size) {
+        return listUsers(userIdQuery, sourceFilter, hasBirdFilter, "", page, size);
+    }
+
+    public Map<String, Object> listUsers(String userIdQuery, String sourceFilter, String hasBirdFilter, String envFilter, int page, int size) {
         access.require("adoption:read");
         int safePage = Math.max(1, page);
         int safeSize = Math.min(100, Math.max(1, size));
 
         var rows = db.queryForList("""
-            SELECT u.id, u.wx_appid, u.wx_openid, u.created_at,
+            SELECT u.id, u.wx_appid, u.wx_openid, u.last_env_version, u.created_at,
                    COUNT(CASE WHEN h.released_at IS NULL THEN h.id END) AS active_count,
                    COUNT(h.id) AS history_count,
                    MAX(h.adopted_at) AS last_adopted_at
             FROM app_user u
             LEFT JOIN bird_binding_history h ON h.user_id = u.id
-            GROUP BY u.id, u.wx_appid, u.wx_openid, u.created_at
+            GROUP BY u.id, u.wx_appid, u.wx_openid, u.last_env_version, u.created_at
             ORDER BY CASE WHEN COUNT(h.id) > 0 THEN 0 ELSE 1 END,
                      MAX(h.adopted_at) DESC,
                      u.created_at DESC,
@@ -270,11 +289,13 @@ public class AdminAdoptionService {
         String trimmedId = userIdQuery == null ? "" : userIdQuery.strip();
         String normSource = sourceFilter == null ? "" : sourceFilter.strip().toUpperCase(Locale.ROOT);
         String normHasBird = hasBirdFilter == null ? "" : hasBirdFilter.strip().toLowerCase(Locale.ROOT);
+        String normEnv = envFilter == null ? "" : envFilter.strip().toLowerCase(Locale.ROOT);
 
         List<Map<String, Object>> filtered = new ArrayList<>();
         for (var r : rows) {
             String uid = (String) r.get("id");
             String src = sourceCode(r.get("wx_appid"), r.get("wx_openid"));
+            String env = normalizeEnvVersion(r.get("last_env_version"));
             int activeCount = ((Number) r.get("active_count")).intValue();
             int historyCount = ((Number) r.get("history_count")).intValue();
 
@@ -282,11 +303,15 @@ public class AdminAdoptionService {
             if (!normSource.isEmpty() && !"ALL".equals(normSource) && !normSource.equals(src)) continue;
             if ("true".equals(normHasBird) && activeCount <= 0) continue;
             if ("false".equals(normHasBird) && activeCount > 0) continue;
+            if ("unknown".equals(normEnv) && !env.isEmpty()) continue;
+            if (!normEnv.isEmpty() && !"all".equals(normEnv) && !"unknown".equals(normEnv) && !normEnv.equals(env)) continue;
 
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("userId", uid);
             item.put("wechatSource", src);
             item.put("wechatSourceLabel", sourceLabel(src));
+            item.put("envVersion", env);
+            item.put("envVersionLabel", envVersionLabel(env));
             item.put("createdAt", toInstant(r.get("created_at")));
             item.put("activeBirdCount", activeCount);
             item.put("historyCount", historyCount);
@@ -307,12 +332,13 @@ public class AdminAdoptionService {
 
     public Map<String, Object> userDetail(String userId) {
         access.require("adoption:read");
-        var users = db.queryForList("SELECT id, wx_appid, wx_openid, created_at FROM app_user WHERE id=?", userId);
+        var users = db.queryForList("SELECT id, wx_appid, wx_openid, last_env_version, created_at FROM app_user WHERE id=?", userId);
         if (users.isEmpty()) {
             throw new RegistrationService.Failure(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "未找到该用户");
         }
         var u = users.getFirst();
         String src = sourceCode(u.get("wx_appid"), u.get("wx_openid"));
+        String env = normalizeEnvVersion(u.get("last_env_version"));
         var chars = publishedCharacters();
 
         var bindings = db.queryForList("""
@@ -359,6 +385,8 @@ public class AdminAdoptionService {
         user.put("userId", userId);
         user.put("wechatSource", src);
         user.put("wechatSourceLabel", sourceLabel(src));
+        user.put("envVersion", env);
+        user.put("envVersionLabel", envVersionLabel(env));
         user.put("createdAt", toInstant(u.get("created_at")));
         user.put("activeBirdCount", currentBirds.size());
         user.put("historyCount", history.size());

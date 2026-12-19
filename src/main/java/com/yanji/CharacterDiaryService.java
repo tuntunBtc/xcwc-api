@@ -38,16 +38,19 @@ public class CharacterDiaryService {
     private final DiaryBooks books;
     private final DiaryPlanService plans;
     private final DiaryCompanionEnrollment companions;
+    private final DiaryDelayedReplyService delayedReplies;
     private final PetDiaryService petDiaries;
     private final Clock clock;
 
     public CharacterDiaryService(JdbcTemplate db, RegistrationService users, DiaryBooks books, DiaryPlanService plans,
-                                 DiaryCompanionEnrollment companions, PetDiaryService petDiaries, Clock clock) {
+                                 DiaryCompanionEnrollment companions, DiaryDelayedReplyService delayedReplies,
+                                 PetDiaryService petDiaries, Clock clock) {
         this.db = db;
         this.users = users;
         this.books = books;
         this.plans = plans;
         this.companions = companions;
+        this.delayedReplies = delayedReplies;
         this.petDiaries = petDiaries;
         this.clock = clock;
     }
@@ -164,12 +167,14 @@ public class CharacterDiaryService {
                 if (letter.reply() != null) throw conflict("LETTER_ALREADY_REPLIED");
             }
         }
+        String entryId = users.randomKey(16);
         db.update("""
                 INSERT INTO character_diary_entry
                 (id,user_id,character_id,pet_id,diary_date,request_id,kind,body,letter_id,owner_revision,created_at)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?)
-                """, users.randomKey(16), book.user(), book.character(), book.pet(), date, key, input.kind(), text,
+                """, entryId, book.user(), book.character(), book.pet(), date, key, input.kind(), text,
                 input.letterId(), input.ownerRevision(), Timestamp.from(clock.instant()));
+        if (input.kind().equals("letter")) delayedReplies.schedule(entryId, book, date, text);
         if (input.kind().equals("owner_text")) plans.textChanged(book, date, input.ownerRevision()+1, Boolean.TRUE.equals(input.analyzePlans()));
         companions.opened(book);
         return load(book, date);

@@ -5,54 +5,80 @@
       <el-button v-if="editable" type="primary" @click="openEditor()">新增商品</el-button>
     </header>
 
-    <el-form inline class="filters" @submit.prevent="search">
-      <el-form-item label="商品名称 / ID / IP">
-        <el-input v-model="filters.q" clearable placeholder="输入名称、ID 或 IP Code" maxlength="80"/>
-      </el-form-item>
-      <el-form-item label="城市">
-        <el-select v-model="filters.city" clearable placeholder="全部城市" class="filter-select">
-          <el-option v-for="city in cities" :key="city.code" :label="city.name" :value="city.code"/>
-        </el-select>
-      </el-form-item>
-      <el-form-item label="品牌 IP">
-        <el-select v-model="filters.brandIpId" clearable filterable placeholder="全部品牌 IP" class="brand-filter">
-          <el-option v-for="brand in brands" :key="brand.brandIpId" :label="brandLabel(brand)" :value="brand.brandIpId"/>
-        </el-select>
-      </el-form-item>
-      <el-form-item v-if="filters.ipCode" label="精确商品码">
-        <el-input v-model="filters.ipCode" clearable maxlength="64"/>
-      </el-form-item>
-      <el-form-item label="状态">
-        <el-select v-model="filters.status" clearable placeholder="全部状态" class="filter-select">
-          <el-option label="已上架" value="enabled"/>
-          <el-option label="已下架" value="disabled"/>
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" native-type="submit">搜索</el-button>
-        <el-button @click="reset">重置</el-button>
-      </el-form-item>
-    </el-form>
+    <el-card v-if="appCfgSupported" shadow="never" style="margin-bottom: 16px;">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:16px;justify-content:space-between;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span style="font-weight:600;">小程序商城入口开关：</span>
+          <el-switch v-model="appCfg.shopEnabled" :disabled="!editable || appCfgSaving"
+            active-text="显示商城" inactive-text="隐藏商城" @change="saveAppCfg"/>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <el-input v-model="appCfg.weidianAppId" :disabled="!editable || appCfgSaving" size="small"
+            placeholder="微店小程序 AppID（留空则复制淘宝链接）" style="width:260px" maxlength="32"/>
+          <el-input v-model="appCfg.weidianPath" :disabled="!editable || appCfgSaving" size="small"
+            placeholder="微店默认页面路径（选填）" style="width:200px" maxlength="256"/>
+          <el-button v-if="editable" size="small" type="primary" :loading="appCfgSaving" @click="saveAppCfg">保存配置</el-button>
+        </div>
+      </div>
+    </el-card>
+
+    <div class="filters-box">
+      <div class="status-tabs">
+        <el-radio-group v-model="filters.status" @change="search">
+          <el-radio-button value="">全部</el-radio-button>
+          <el-radio-button value="enabled">已上架</el-radio-button>
+          <el-radio-button value="disabled">已下架</el-radio-button>
+        </el-radio-group>
+        <el-checkbox v-model="onlyMissingWeidian" border size="small">
+          仅看未配微店 Path<span v-if="missingWeidianCount" class="missing-count">（{{ missingWeidianCount }}）</span>
+        </el-checkbox>
+      </div>
+      <el-form inline class="filters-form" @submit.prevent="search">
+        <el-form-item label="商品名称 / ID / IP 编码">
+          <el-input v-model="filters.q" clearable placeholder="输入名称、ID 或 IP 编码" maxlength="80" @input="debouncedSearch" @clear="search"/>
+        </el-form-item>
+        <el-form-item label="城市">
+          <el-select v-model="filters.city" clearable placeholder="全部城市" class="filter-select" @change="search">
+            <el-option v-for="city in cities" :key="city.code" :label="city.name" :value="city.code"/>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="品牌 IP">
+          <el-select v-model="filters.brandIpId" clearable filterable placeholder="全部品牌 IP" class="brand-filter" @change="search">
+            <el-option v-for="brand in brands" :key="brand.brandIpId" :label="brandLabel(brand)" :value="brand.brandIpId"/>
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="filters.ipCode" label="精确 IP 编码">
+          <el-input v-model="filters.ipCode" clearable maxlength="64" @clear="search"/>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" native-type="submit">搜索</el-button>
+          <el-button @click="reset">重置</el-button>
+        </el-form-item>
+      </el-form>
+    </div>
 
     <el-alert v-if="listError" :title="listError" type="error" show-icon :closable="false">
       <el-button link type="primary" @click="loadList">重新加载</el-button>
     </el-alert>
-    <el-table v-loading="loading" :data="items" row-key="id" border stripe
-      :empty-text="listError?'商品列表暂不可用':'暂无符合条件的商品'">
-      <el-table-column label="封面" width="80">
+    <el-table v-loading="loading" :data="displayedItems" row-key="id" border stripe
+      :empty-text="listError?'商品列表暂不可用':onlyMissingWeidian?'当前页商品均已配置微店 Path':'暂无符合条件的商品'">
+      <el-table-column label="封面" width="76" align="center">
         <template #default="{row}">
           <el-image class="product-cover" :src="imageSrc(row.coverImageUrl)" :alt="row.title+'封面'" lazy fit="contain">
             <template #error><span class="image-missing">图不可用</span></template>
           </el-image>
         </template>
       </el-table-column>
-      <el-table-column label="商品名称" min-width="165" show-overflow-tooltip>
+      <el-table-column label="商品名称 / ID" min-width="180">
         <template #default="{row}">
-          <span class="title-cell">{{ row.title }}</span>
-          <el-tag v-if="row.badge" size="small" type="warning" effect="plain" class="badge-tag">{{ row.badge }}</el-tag>
+          <div class="title-line">
+            <el-button link type="primary" class="title-link" @click="openDetails(row.id)">{{ row.title }}</el-button>
+            <el-tag v-if="row.badge" size="small" type="warning" effect="plain" class="badge-tag">{{ row.badge }}</el-tag>
+          </div>
+          <div class="legacy-code">ID {{ row.id }}</div>
         </template>
       </el-table-column>
-      <el-table-column label="品牌 IP / 商品码" min-width="170">
+      <el-table-column label="IP 编码" min-width="155">
         <template #default="{row}">
           <template v-if="linkedBrand(row)">
             <el-button v-if="canReadBrand" link type="primary" @click="goToBrandIp(row.resolvedBrandIpId)">
@@ -60,17 +86,33 @@
             </el-button>
             <span v-else>{{ brandCode(row) }}</span>
             <div v-if="!row.brandIpId" class="legacy-code">编码匹配 · 未绑定</div>
-            <div v-if="row.ipCode&&row.ipCode!==brandCode(row)" class="legacy-code">商品码 {{ row.ipCode }}</div>
+            <div v-if="row.ipCode&&row.ipCode!==brandCode(row)" class="legacy-code">IP 编码 {{ row.ipCode }}</div>
           </template>
           <template v-else-if="row.ipCode">
             <span>{{ row.ipCode }}</span>
-            <div class="legacy-code">历史商品码 · 未关联品牌 IP</div>
+            <div class="legacy-code">未关联品牌 IP</div>
           </template>
           <span v-else class="muted">未关联品牌 IP</span>
         </template>
       </el-table-column>
-      <el-table-column prop="id" label="商品 ID" min-width="136" show-overflow-tooltip/>
-      <el-table-column prop="cityName" label="城市" width="86"/>
+      <el-table-column label="微店 Path" min-width="155">
+        <template #default="{row}">
+          <template v-if="row.weidianPath">
+            <el-tooltip :content="row.weidianPath" placement="top">
+              <div class="weidian-cell">
+                <el-tag size="small" type="success" effect="plain">微店 ✓</el-tag>
+                <span class="weidian-path-preview">{{ row.weidianPath }}</span>
+              </div>
+            </el-tooltip>
+          </template>
+          <div v-else class="weidian-empty">
+            <el-button v-if="editable" link type="primary" size="small" @click="openEditor(row.id)">+ 配置微店 Path</el-button>
+            <span v-else class="muted">未配置</span>
+            <div v-if="row.purchaseUrl" class="legacy-code">兜底：淘宝</div>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="cityName" label="城市" width="76"/>
       <el-table-column label="金额" width="112" align="right">
         <template #default="{row}">
           <div>{{ money(row.price) }}</div>
@@ -126,7 +168,7 @@
             </template>
             <span v-else>未关联品牌 IP</span>
           </el-descriptions-item>
-          <el-descriptions-item label="商品 IP CODE">{{ detail.ipCode||'未配置' }}</el-descriptions-item>
+          <el-descriptions-item label="IP 编码">{{ detail.ipCode||'未配置' }}</el-descriptions-item>
           <el-descriptions-item label="商品 ID">{{ detail.id }}</el-descriptions-item>
           <el-descriptions-item label="城市">{{ detail.cityName }} · {{ detail.cityCode }}</el-descriptions-item>
           <el-descriptions-item label="金额">{{ money(detail.price) }}</el-descriptions-item>
@@ -137,6 +179,13 @@
           <el-descriptions-item label="排序">{{ detail.sortOrder }}</el-descriptions-item>
           <el-descriptions-item label="规格尺寸">{{ detail.spec||'未配置' }}</el-descriptions-item>
           <el-descriptions-item label="商品描述" :span="2"><span class="description">{{ detail.description||'未配置' }}</span></el-descriptions-item>
+          <el-descriptions-item label="微信微店商品 Path" :span="2">
+            <div v-if="detail.weidianPath" class="copy-path-row">
+              <code>{{ detail.weidianPath }}</code>
+              <el-button link type="primary" size="small" @click="copyText(detail.weidianPath,'微店商品 Path')">复制</el-button>
+            </div>
+            <span v-else class="muted">未配置（跳转微店默认页或回退淘宝链接）</span>
+          </el-descriptions-item>
           <el-descriptions-item label="淘宝跳转链接" :span="2">
             <a v-if="httpsLink(detail.purchaseUrl)" :href="detail.purchaseUrl" target="_blank" rel="noopener noreferrer">{{ detail.purchaseUrl }}</a>
             <span v-else>未配置</span>
@@ -183,6 +232,7 @@
       :before-close="closeEditor" :close-on-click-modal="false" destroy-on-close>
       <el-skeleton v-if="editorLoading" :rows="6" animated/>
       <el-form v-else-if="editorReady" label-position="top" @submit.prevent="saveProduct">
+        <div class="form-section-title">1. 基础信息</div>
         <div class="form-grid">
           <el-form-item label="商品名称" required>
             <el-input v-model="form.title" maxlength="80"/>
@@ -195,8 +245,8 @@
               <el-option v-for="brand in brands" :key="brand.brandIpId" :label="brandLabel(brand)" :value="brand.brandIpId"/>
             </el-select>
           </el-form-item>
-          <el-form-item label="商品 IP CODE">
-            <el-input v-model="form.ipCode" maxlength="64" placeholder="可保留历史商品码"/>
+          <el-form-item label="IP 编码">
+            <el-input v-model="form.ipCode" maxlength="64" placeholder="如 ZJ-HZ-GUIHUA"/>
           </el-form-item>
           <el-form-item label="商品 ID">
             <el-input v-model="form.id" :readonly="!!editingId"
@@ -207,6 +257,19 @@
               <el-option v-for="city in cities" :key="city.code" :label="city.name+' · '+city.code" :value="city.code"/>
             </el-select>
           </el-form-item>
+        </div>
+
+        <div class="form-section-title">2. 购买跳转（优先微店）</div>
+        <el-form-item label="微信微店商品 Path">
+          <el-input v-model="form.weidianPath" clearable maxlength="256" placeholder="例如：pages/item/index?itemId=123456"/>
+          <small class="field-hint">小程序点击购买时优先拉起微店此商品页；留空则跳微店默认页或回退淘宝链接（请填写小程序页面路径，勿填 https 网页链接）。</small>
+        </el-form-item>
+        <el-form-item label="淘宝跳转链接（兜底）">
+          <el-input v-model="form.purchaseUrl" type="url" placeholder="https://e.tb.cn/…" maxlength="2048"/>
+        </el-form-item>
+
+        <div class="form-section-title">3. 价格与展示</div>
+        <div class="form-grid">
           <el-form-item label="金额（元）" required>
             <el-input-number v-model="form.price" :min="0.01" :max="999999.99" :precision="2" :step="1" controls-position="right" class="field"/>
           </el-form-item>
@@ -233,12 +296,11 @@
           </el-form-item>
         </div>
         <p v-if="!editingId" class="field-note">新增商品默认为下架，可在列表上架。</p>
-        <p class="field-note">销量和库存由运营手工维护。淘宝订单和库存不自动同步，留空则显示「未配置」。</p>
+        <p class="field-note">销量和库存由运营手工维护，留空则显示「未配置」。</p>
+
+        <div class="form-section-title">4. 图文素材</div>
         <el-form-item label="商品描述">
           <el-input v-model="form.description" type="textarea" :rows="3" :maxlength="descriptionLimit" show-word-limit/>
-        </el-form-item>
-        <el-form-item label="淘宝跳转链接">
-          <el-input v-model="form.purchaseUrl" type="url" placeholder="https://e.tb.cn/…" maxlength="2048"/>
         </el-form-item>
         <el-form-item label="封面图" required>
           <ProductImageField v-model="form.coverImageUrl" label="封面图" :preview-url="imageSrc(form.coverImageUrl.trim())" :disabled="saving"
@@ -322,8 +384,48 @@ function imageSrc(value){
 
 const emptyFilters = () => ({q:'',city:'',status:'',brandIpId:'',ipCode:''})
 const filters = reactive(emptyFilters())
+const appCfg = reactive({ shopEnabled: false, weidianAppId: '', weidianPath: '' })
+const appCfgSupported = ref(false)
+const appCfgSaving = ref(false)
+async function loadAppCfg(){
+  try{
+    const res = await api('/app-config')
+    if(res){
+      appCfgSupported.value = true
+      appCfg.shopEnabled = !!res.shopEnabled
+      appCfg.weidianAppId = res.weidianAppId || ''
+      appCfg.weidianPath = res.weidianPath || ''
+    }
+  }catch(_){
+    appCfgSupported.value = false
+  }
+}
+async function saveAppCfg(){
+  if(!editable.value || appCfgSaving.value) return
+  appCfgSaving.value = true
+  try{
+    const res = await api('/app-config',{method:'PUT',body:{
+      shopEnabled: appCfg.shopEnabled,
+      weidianAppId: appCfg.weidianAppId.trim(),
+      weidianPath: appCfg.weidianPath.trim()
+    }})
+    appCfg.shopEnabled = !!res.shopEnabled
+    appCfg.weidianAppId = res.weidianAppId || ''
+    appCfg.weidianPath = res.weidianPath || ''
+    ElMessage.success('小程序商城配置已更新（约 30 秒内生效）')
+  }catch(e){
+    ElMessage.error(e.message || '保存配置失败')
+    await loadAppCfg()
+  }finally{
+    appCfgSaving.value = false
+  }
+}
+loadAppCfg()
 let applied = emptyFilters()
 const page = ref(1), total = ref(0), items = ref([]), cities = ref([]), ipCodes = ref([])
+const onlyMissingWeidian = ref(false)
+const missingWeidianCount = computed(() => items.value.filter(item => !item.weidianPath).length)
+const displayedItems = computed(() => onlyMissingWeidian.value ? items.value.filter(item => !item.weidianPath) : items.value)
 const brands = computed(() => ipCodes.value.filter(option => option.brandIpId))
 const brandById = computed(() => new Map(brands.value.map(brand => [brand.brandIpId,brand])))
 const linkedBrand = product => brandById.value.get(product.resolvedBrandIpId)
@@ -360,12 +462,20 @@ async function loadList(){
   }
 }
 
+let searchTimer = null
 function search(){
+  clearTimeout(searchTimer)
   applied = {...filters,q:filters.q.trim()}
   page.value = 1
   loadList()
 }
+function debouncedSearch(){
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => search(), 350)
+}
 function reset(){
+  clearTimeout(searchTimer)
+  onlyMissingWeidian.value = false
   const {q,ipCode,brandIpId,...others} = route.query
   if(q||ipCode||brandIpId){
     router.replace({path:route.path,query:others})
@@ -373,6 +483,14 @@ function reset(){
   }
   Object.assign(filters,emptyFilters())
   search()
+}
+async function copyText(value, label = '内容'){
+  try{
+    await navigator.clipboard.writeText(value)
+    ElMessage.success('已复制' + label)
+  }catch{
+    ElMessage.warning('复制失败，请手动选择复制')
+  }
 }
 
 const detailOpen = ref(false), detailLoading = ref(false), detailError = ref(''), detail = ref(null), detailId = ref('')
@@ -404,7 +522,7 @@ function editFromDetail(){
 const blank = () => ({
   id:'',title:'',cityCode:'',description:'',price:null,originalPrice:null,badge:'',spec:'',
   galleryImages:[],ipCode:'',brandIpId:'',sales:null,stock:null,
-  coverImageUrl:'',detailImageUrl:'',purchaseUrl:'',sortOrder:0
+  coverImageUrl:'',detailImageUrl:'',purchaseUrl:'',weidianPath:'',sortOrder:0
 })
 const form = ref(blank()), editingId = ref(''), original = ref(''), editingVersion = ref(null)
 const originalBrandIpId = ref('')
@@ -486,10 +604,11 @@ async function reloadEditor(){
 }
 
 function onBrandIpChange(id){
-  if(form.value.cityCode) return
-  const defaultCity = brandById.value.get(id)?.cityCode
-  if(defaultCity&&cities.value.some(city => city.code===defaultCity)){
-    form.value.cityCode = defaultCity
+  const brand = brandById.value.get(id)
+  if(!brand) return
+  if(!form.value.ipCode && brand.code) form.value.ipCode = brand.code
+  if(!form.value.cityCode && brand.cityCode && cities.value.some(city => city.code===brand.cityCode)){
+    form.value.cityCode = brand.cityCode
   }
 }
 
@@ -499,18 +618,22 @@ function validate(product){
   if(!product.cityCode) return '请选择所属城市。'
   if(!Number.isFinite(product.price)||product.price<=0) return '请填写大于 0 的金额。'
   if(product.originalPrice!=null&&(!Number.isFinite(product.originalPrice)||product.originalPrice<=0)) return '划线原价须大于 0。'
-  if(product.ipCode&&!/^[A-Za-z0-9_-]{1,64}$/.test(product.ipCode)) return 'IP CODE 须为 1–64 位字母、数字、下划线或横线（如 ZJ-HZ-GUIHUA）。'
+  if(product.ipCode&&!/^[A-Za-z0-9_-]{1,64}$/.test(product.ipCode)) return 'IP 编码须为 1–64 位字母、数字、下划线或横线（如 ZJ-HZ-GUIHUA）。'
   if(!Number.isInteger(product.sortOrder)||product.sortOrder<0) return '排序须为非负整数。'
   if(!imageSrc(product.coverImageUrl)||!imageSrc(product.detailImageUrl)) return '请上传封面图和详情图，或填写项目素材地址。'
   if(product.galleryImages.length>galleryLimit) return '轮播图最多配置 '+galleryLimit+' 张。'
   if(product.galleryImages.some(url=>!imageSrc(url))) return '轮播图请上传图片或填写有效的项目素材地址。'
   if(product.purchaseUrl&&!httpsLink(product.purchaseUrl)) return '淘宝跳转链接须使用 HTTPS。'
+  if(product.weidianPath){
+    if(product.weidianPath.length>256) return '微店商品 Path 不能超过 256 个字符。'
+    if(/^https?:\/\//i.test(product.weidianPath)) return '微店商品 Path 须为小程序页面路径（如 pages/item/index?itemId=...），请勿填写网页链接。'
+  }
   return ''
 }
 async function saveProduct(){
   if(!editable.value||!editorReady.value||editorBusy.value||stale.value||(editingId.value&&!dirty.value)) return
   const product = {...form.value,galleryImages:form.value.galleryImages.map(url=>(url||'').trim()).filter(Boolean)}
-  for(const key of ['id','title','description','badge','spec','ipCode','coverImageUrl','detailImageUrl','purchaseUrl']) product[key] = (product[key]||'').trim()
+  for(const key of ['id','title','description','badge','spec','ipCode','coverImageUrl','detailImageUrl','purchaseUrl','weidianPath']) product[key] = (product[key]||'').trim()
   product.ipCode = product.ipCode ? product.ipCode.toUpperCase() : null
   editorError.value = validate(product)
   if(editorError.value) return
@@ -525,6 +648,7 @@ async function saveProduct(){
     product.enabled = false
   }
   product.purchaseUrl ||= null
+  product.weidianPath ||= null
   if(product.originalPrice==='') product.originalPrice = null
   try{
     await api(editingId.value?itemPath(editingId.value):endpoint,{method:editingId.value?'PUT':'POST',body:product})
@@ -595,9 +719,21 @@ onBeforeRouteLeave(() => !editorOpen.value||(!editorBusy.value&&confirmDiscard()
 .page-heading,.pagination,.detail-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .page-heading{margin-bottom:20px}
 .page-heading h1,.detail-heading h2{margin:0;font-size:22px}
-.filters{padding:16px 16px 0;background:var(--el-fill-color-light);border:1px solid var(--el-border-color-light);border-radius:6px;margin-bottom:16px}
+.filters-box{padding:14px 16px 4px;background:var(--el-fill-color-light);border:1px solid var(--el-border-color-light);border-radius:8px;margin-bottom:16px}
+.status-tabs{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.missing-count{color:#d97706;font-weight:600}
+.filters-form :deep(.el-form-item){margin-bottom:10px}
 .filter-select{width:136px}
 .brand-filter{width:210px}
+.title-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.title-link{padding:0;font-weight:600}
+.weidian-cell{display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:160px}
+.weidian-path-preview{font-size:12px;color:var(--el-text-color-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;font-family:monospace}
+.weidian-empty{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.copy-path-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.form-section-title{font-size:14px;font-weight:600;color:var(--el-text-color-primary);margin:14px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--el-border-color-lighter)}
+.form-section-title:first-child{margin-top:0}
+.field-hint{display:block;color:var(--el-text-color-secondary);font-size:12px;line-height:1.6;margin-top:4px}
 .pagination{margin-top:16px;color:var(--el-text-color-secondary);font-size:14px}
 .el-alert{margin-bottom:12px}
 .product-cover{width:48px;height:48px;display:block;border-radius:4px;background:var(--el-fill-color-light)}

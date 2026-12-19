@@ -14,8 +14,9 @@ public class BrandIpController {
     @GetMapping
     public Object list(@RequestParam(defaultValue="") String query, @RequestParam(defaultValue="") String city,
                        @RequestParam(defaultValue="") String status, @RequestParam(defaultValue="") String brandIpId,
+                       @RequestParam(defaultValue="") String deleted,
                        @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size) {
-        return service.list(query, city, status, brandIpId, page, size);
+        return service.list(query, city, status, brandIpId, deleted, page, size);
     }
     @PostMapping public ResponseEntity<?> create(@RequestBody JsonNode content){return ResponseEntity.status(201).body(service.create(content));}
     @GetMapping("/{id}") public Object detail(@PathVariable String id){return service.detail(id);}

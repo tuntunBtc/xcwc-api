@@ -222,8 +222,9 @@ class AdminContentTest {
         assertThat(current).containsEntry("code","HANGZHOU-XiHu").containsEntry("status","delisted");
         assertThatThrownBy(()->brands.save("yellow",current.get("draftVersion").toString(),
             brandInput(current).put("code","hangzhou-xihu"))).hasMessageContaining("PUBLISHED_IDENTITY_CANNOT_CHANGE");
-        assertThatThrownBy(()->brands.delete("yellow",current.get("draftVersion").toString()))
-            .hasMessageContaining("PUBLISHED_ITEM_CANNOT_BE_DELETED");
+        // 已下架且无实体关联的 IP 允许软删除，历史发布快照与编码保持受保护
+        brands.delete("yellow",current.get("draftVersion").toString());
+        assertThat(brands.detail("yellow")).containsEntry("deleted",true);
         assertEquals("HANGZHOU-XiHu",BrandIpContent.character(content.published(),"yellow").path("code").asText());
         db.update("INSERT INTO nest_background_candidates(character_id,version,images_json) VALUES(?,?,?)",
             "yellow",1,"[{\"imageId\":\"previous-background\"}]");
@@ -429,5 +430,44 @@ class AdminContentTest {
         assertThat((List<?>)content.publicConfig().get("assets")).isEmpty();String id=publish();
         mvc.perform(get("/bird/v1/content")).andExpect(status().isOk()).andExpect(jsonPath("$.releaseId").value(id)).andExpect(jsonPath("$.assets[0].sha256").isString()).andExpect(jsonPath("$.assets[0].size_bytes").isNumber()).andExpect(jsonPath("$.assets[0].license_note").doesNotExist()).andExpect(jsonPath("$.capabilities.coordinateScale").value(1000));
         mvc.perform(get("/bird/v1/content/characters/yellow")).andExpect(status().isOk()).andExpect(jsonPath("$.releaseId").value(id)).andExpect(jsonPath("$.assets[0].url").value("/bird/v1/content/assets/"+asset));
+    }
+
+    @Test void softDeletesAndRestoresDelistedBrandIp() {
+        publish();
+        var input=json.createObjectNode().put("name","旧版桂花鸟").put("city","杭州").put("code","ZJ-HZ-GUIHUA-OLD");
+        var created=brands.create(input);
+        String id=created.get("id").toString();
+        var exprs=json.createArrayNode();
+        for(var entry:(List<Map<String,Object>>)created.get("expressions")){
+            var node=json.createObjectNode().put("id",entry.get("id").toString()).put("type",entry.get("type").toString()).put("name",entry.get("name").toString());
+            boolean isNormal="normal".equals(entry.get("type"));
+            node.put("assetId",isNormal?asset:"").put("listed",isNormal);
+            exprs.add(node);
+        }
+        var withAvatar=input.deepCopy().put("coverAssetId",asset);
+        withAvatar.set("expressions",exprs);
+        var saved=brands.save(id,created.get("draftVersion").toString(),withAvatar);
+        brands.action(id,"list",saved.get("draftVersion").toString(),saved.get("stateVersion").toString(),requestId(),null);
+        var listed=brands.detail(id);
+        assertThatThrownBy(()->brands.delete(id,listed.get("draftVersion").toString())).hasMessageContaining("PUBLISHED_ITEM_CANNOT_BE_DELETED");
+        brands.action(id,"delist",listed.get("draftVersion").toString(),listed.get("stateVersion").toString(),requestId(),null);
+        db.update("INSERT INTO content_entity(bird_id,character_id) VALUES(?,?)",bird,id);
+        var delisted=brands.detail(id);
+        assertThat(delisted.get("mappedEntities")).isEqualTo(1);
+        brands.delete(id,delisted.get("draftVersion").toString());
+        assertThat(content.characterForBird(bird)).isEqualTo(id);
+
+        var activeList=brands.list("","","","","",1,50);
+        assertThat((List<Map<String,Object>>)activeList.get("items")).noneMatch(item->id.equals(item.get("id")));
+        assertThat(activeList.get("deletedCount")).isEqualTo(1);
+
+        var deletedList=brands.list("","","","","only",1,50);
+        assertThat((List<Map<String,Object>>)deletedList.get("items")).anyMatch(item->id.equals(item.get("id"))&&Boolean.TRUE.equals(item.get("deleted")));
+
+        var softDeleted=brands.detail(id);
+        brands.action(id,"restore",softDeleted.get("draftVersion").toString(),softDeleted.get("stateVersion").toString(),requestId(),null);
+        var restoredList=brands.list("","","","","",1,50);
+        assertThat((List<Map<String,Object>>)restoredList.get("items")).anyMatch(item->id.equals(item.get("id"))&&Boolean.FALSE.equals(item.get("deleted")));
+        assertThat(restoredList.get("deletedCount")).isEqualTo(0);
     }
 }

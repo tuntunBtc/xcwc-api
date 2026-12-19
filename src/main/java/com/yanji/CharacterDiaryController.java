@@ -8,11 +8,14 @@ import org.springframework.web.bind.annotation.*;
 public class CharacterDiaryController {
     private final CharacterDiaryService diaries;
     private final DiaryPlanService plans;
+    private final DiaryDelayedReplyService delayedReplies;
 
-    public CharacterDiaryController(CharacterDiaryService diaries, DiaryPlanService plans) {
+    public CharacterDiaryController(CharacterDiaryService diaries, DiaryPlanService plans, DiaryDelayedReplyService delayedReplies) {
         this.diaries = diaries;
         this.plans = plans;
+        this.delayedReplies = delayedReplies;
     }
+    public record DraftReply(String text) {}
 
     @GetMapping
     public CharacterDiaryService.Calendar calendar(@RequestHeader(value="Authorization", required=false) String auth,
@@ -36,6 +39,14 @@ public class CharacterDiaryController {
     public CharacterDiaryService.Day read(@RequestHeader(value="Authorization", required=false) String auth,
             @PathVariable String characterId, @RequestParam(required=false) String petId, @PathVariable LocalDate date, @PathVariable String id) {
         return diaries.markRead(auth, characterId, petId, date, id);
+    }
+
+    @PostMapping("/{date}/letters/{letterId}/draft-reply")
+    public java.util.Map<String, Object> draftReply(@RequestHeader(value="Authorization", required=false) String auth,
+            @PathVariable String characterId, @RequestParam(required=false) String petId, @PathVariable LocalDate date,
+            @PathVariable String letterId, @RequestBody DraftReply body) {
+        delayedReplies.saveDraftReply(auth, characterId, petId, date, letterId, body == null ? null : body.text());
+        return java.util.Map.of("saved", true);
     }
 
     @GetMapping("/plans")
