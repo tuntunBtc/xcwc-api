@@ -1,28 +1,57 @@
 <template>
 <div class="brand-page">
-  <div class="page-heading">
+  <div v-if="!detailId" class="page-heading">
     <div>
       <h2>品牌 IP 管理</h2>
-      <p>维护 IP 基本资料、头像、三视图和小窝互动配置，管理上下架与发布状态。</p>
+      <p>点击名称查看 IP 概览。资料和小窝互动分别发布，新领养可独立开关。</p>
     </div>
-    <el-button v-if="canBrand('edit')" type="primary" @click="edit()">新增 IP</el-button>
+    <div class="brand-tools">
+      <RouterLink v-if="canBrand('read')" :to="{ name: 'NestSop' }">小窝互动视频 SOP</RouterLink>
+      <el-button v-if="canBrand('edit')" type="primary" :disabled="!!unfinished||saving" @click="edit()">新增 IP</el-button>
+    </div>
   </div>
 
+  <el-alert v-if="unfinished && !detailId" type="warning" show-icon :closable="false" :title="'「'+unfinished.name+'」建档结果未确认，请重试原请求，避免重复建档。'">
+    <el-button size="small" :loading="saving" @click="recoverCreate">确认建档结果</el-button>
+  </el-alert>
   <el-alert v-if="pending" :title="pendingTitle" type="warning" show-icon :closable="false">
     <el-button size="small" @click="retry" :loading="busy">重试原操作</el-button>
   </el-alert>
 
+  <el-alert v-if="error" :title="error" type="error" show-icon :closable="false">
+    <el-button link @click="load">重新加载</el-button>
+  </el-alert>
+  <div v-if="detailId" v-loading="loading" class="workspace">
+    <NestConfigNav :bird-name="selected?.name" :asset-id="selected && avatar(selected)" :subtitle="[selected?.city,selected?.code].filter(Boolean).join(' · ')"/>
+    <template v-if="selected && !selected.deleted">
+      <BrandOverview v-if="!room" :row="selected" :locked="busy||!!pending||loading"
+        @edit="edit(selected)" @go="openIpPage(selected,$event)" @more="more(selected,$event)" @toggle="toggleStatus(selected)"/>
+      <section v-else>
+        <h2>正式空窝背景</h2>
+        <p>小鸟外出时显示。未指定时使用公共背景。有鸟的默认画面来自清醒待机首帧，候选背景仅供开发版试用。</p>
+        <div class="room-images">
+          <div><h4>正式版</h4><BrandImage v-if="selected.official?.backgroundAssetId" :asset-id="selected.official.backgroundAssetId"/>
+            <span v-else>{{selected.status==='new'?'尚未发布':'公共背景'}}</span></div>
+          <div><h4>资料草稿</h4><BrandImage v-if="selected.backgroundAssetId" :asset-id="selected.backgroundAssetId"/><span v-else>公共背景</span></div>
+        </div>
+        <p>保存写入资料草稿。发布前请核对整份资料的改动。</p>
+        <el-button v-if="canBrand('edit')" @click="edit(selected)">更换空窝背景</el-button>
+        <el-button v-if="canBrand('publish') && selected.dirty" type="primary" :disabled="busy||!!pending" @click="more(selected,'publish')">发布资料</el-button>
+      </section>
+    </template>
+    <el-alert v-else-if="selected" title="该 IP 已移入已删除列表。请先恢复。" type="warning" :closable="false"/>
+  </div>
+  <template v-else>
   <div class="filters-box">
     <div class="status-tabs">
       <el-radio-group v-model="filters.status" :disabled="viewingDeleted" @change="search">
         <el-radio-button value="">全部</el-radio-button>
-        <el-radio-button value="listed">已上架</el-radio-button>
-        <el-radio-button value="new">未上架</el-radio-button>
-        <el-radio-button value="delisted">已下架</el-radio-button>
+        <el-radio-button value="listed">已开放新领养</el-radio-button>
+        <el-radio-button value="new">未发布资料</el-radio-button>
+        <el-radio-button value="delisted">已关闭新领养</el-radio-button>
       </el-radio-group>
-      <el-checkbox v-if="!viewingDeleted" v-model="onlyDirty" border size="small">
-        仅看待发布<span v-if="dirtyCount" class="dirty-count">（{{ dirtyCount }}）</span>
-      </el-checkbox>
+      <el-checkbox v-if="!viewingDeleted" v-model="filters.dirtyOnly" @change="search">资料待发布</el-checkbox>
+      <el-checkbox v-if="!viewingDeleted" v-model="filters.nestPending" @change="search">互动待发布</el-checkbox>
       <el-button
         size="small"
         :type="viewingDeleted?'warning':'default'"
@@ -51,99 +80,72 @@
     </el-form>
   </div>
 
-  <el-alert v-if="viewingDeleted" type="info" show-icon :closable="false" title="当前展示已软删除的 IP，历史发布与审计记录已完整保留；可随时点击「恢复」回到正常列表（恢复后为已下架状态）。"/>
+  <el-alert v-if="viewingDeleted" type="info" show-icon :closable="false" title="当前展示已软删除的 IP，历史发布与审计记录已完整保留；可随时点击「恢复」回到正常列表（恢复后新领养仍关闭）。"/>
 
-  <el-alert v-if="error" :title="error" type="error" show-icon :closable="false">
-    <el-button link @click="load">重新加载</el-button>
-  </el-alert>
-
-  <el-table v-loading="loading" :data="displayedItems" row-key="id" border stripe :empty-text="viewingDeleted?'暂无已删除的 IP':onlyDirty?'当前页没有待发布的 IP':'暂无符合条件的 IP，请调整筛选或新增 IP'">
-    <el-table-column label="IP 头像" width="84" align="center">
+  <el-table v-loading="loading" :data="items" row-key="id" border :empty-text="viewingDeleted?'暂无已删除的 IP':'暂无符合条件的 IP，请调整筛选或新增 IP'">
+    <el-table-column label="品牌 IP / 城市 / 编码" min-width="222">
       <template #default="{row}">
-        <BrandImage v-if="row.mainAssetId" :asset-id="row.mainAssetId"/>
-        <el-button v-else-if="canBrand('edit')" link type="primary" size="small" @click="edit(row)">+ 上传</el-button>
-        <span v-else class="muted-text">待上传</span>
-      </template>
-    </el-table-column>
-
-    <el-table-column label="三视图" width="84" align="center">
-      <template #default="{row}">
-        <BrandImage v-if="row.turnaroundAssetId" :asset-id="row.turnaroundAssetId"/>
-        <el-button v-else-if="canBrand('edit')" link type="primary" size="small" @click="edit(row)">+ 上传</el-button>
-        <span v-else class="muted-text">未配置</span>
-      </template>
-    </el-table-column>
-
-    <el-table-column label="IP 名称" min-width="125" show-overflow-tooltip>
-      <template #default="{row}">
-        <el-button link type="primary" class="name-link" @click="openIpPage(row,'NestInteractions')">{{ row.name }}</el-button>
-      </template>
-    </el-table-column>
-
-    <el-table-column label="IP 编码" min-width="150">
-      <template #default="{row}">
-        <el-tag v-if="row.code" size="small" effect="plain">{{ row.code }}</el-tag>
-        <span v-else class="muted-text">未配置编码</span>
-      </template>
-    </el-table-column>
-
-    <el-table-column label="所属城市" width="84">
-      <template #default="{row}">
-        <span :class="{'muted-text': !row.city}">{{ row.city || '待完善' }}</span>
-      </template>
-    </el-table-column>
-
-    <el-table-column label="状态" width="114">
-      <template #default="{row}">
-        <div class="status-cell">
-          <el-tag v-if="row.deleted" size="small" type="danger" effect="plain">已删除</el-tag>
-          <template v-else>
-            <el-tag size="small" :type="row.status==='listed'?'success':'info'">{{ statusLabel[row.status] }}</el-tag>
-            <el-tag size="small" :type="row.dirty?'warning':'success'" effect="plain">
-              {{ row.status==='new'?'未发布':row.dirty?'有未发布修改':'已同步' }}
-            </el-tag>
-          </template>
+        <div class="identity">
+          <BrandImage v-if="avatar(row)" :asset-id="avatar(row)"/>
+          <span v-else class="placeholder">无头像</span>
+          <div>
+            <span v-if="row.deleted">{{ row.name }}</span>
+            <el-button v-else link type="primary" class="name-link" @click="openIpPage(row,'BrandOverview')">{{ row.name }}</el-button>
+            <small>{{ row.city || '待填城市' }} · {{ row.code }}</small>
+            <small v-if="row.official && row.official.name!==row.name">正式名称 · {{ row.official.name }}</small>
+          </div>
         </div>
       </template>
     </el-table-column>
-
-    <el-table-column label="资料完整度" width="132">
+    <el-table-column label="资料发布" min-width="128">
       <template #default="{row}">
-        <div class="readiness-tags">
-          <span class="ready-pill" :class="row.mainAssetId?'is-ok':'is-miss'">头像{{ row.mainAssetId?' ✓':' ✗' }}</span>
-          <span class="ready-pill" :class="row.turnaroundAssetId?'is-ok':'is-miss'">三视图{{ row.turnaroundAssetId?' ✓':' ✗' }}</span>
-          <span class="ready-pill" :class="row.city?'is-ok':'is-miss'">城市{{ row.city?' ✓':' ✗' }}</span>
-        </div>
+        <el-tag :type="row.dirty?'warning':'success'">{{ profileLabel(row) }}</el-tag>
+        <small v-if="missing(row).length" class="warn">待补齐或启用{{ missing(row).join('、') }}</small>
+        <small v-if="row.unmappedEntities" class="warn">{{row.unmappedEntities}} 个同编码实体未关联</small>
       </template>
     </el-table-column>
-
-    <el-table-column label="更新时间" width="142">
+    <el-table-column label="小窝互动" min-width="135">
+      <template #default="{row}">
+        <span :class="{warn:nestDirty(row)}">{{ nestLabel(row) }}</span>
+        <small v-if="row.nest?.version">草稿 {{row.nest.version}} · 已发布 {{row.nest.publishedVersion || '无'}}</small>
+      </template>
+    </el-table-column>
+    <el-table-column label="新领养" width="92">
+      <template #default="{row}">
+        <el-tag :type="row.status==='listed'?'success':'info'" effect="plain">{{row.deleted?'已删除':adoptionLabel[row.status]}}</el-tag>
+      </template>
+    </el-table-column>
+    <el-table-column label="更新时间" width="126">
       <template #default="{row}">{{ formatTime(row.updatedAt) }}</template>
     </el-table-column>
-
-    <el-table-column label="操作" fixed="right" width="276">
+    <el-table-column label="操作" fixed="right" width="222">
       <template #default="{row}">
         <div v-if="row.deleted" class="action-cell">
           <el-button v-if="canBrand('edit')" link type="primary" :disabled="busy||!!pending" @click="restoreIp(row)">恢复</el-button>
           <el-button v-if="canBrand('audit')" link @click="more(row,'history')">版本记录</el-button>
         </div>
         <div v-else class="action-cell">
-          <el-button link type="primary" @click="openIpPage(row,'NestInteractions')">小窝配置</el-button>
-          <el-button v-if="canBrand('edit')" link type="primary" @click="edit(row)">编辑资料</el-button>
-          <el-button v-if="canBrand('status')" link :type="row.status==='listed'?'danger':'primary'" :disabled="busy||!!pending" @click="toggleStatus(row)">
-            {{ row.status==='listed'?'下架':'上架' }}
-          </el-button>
-          <el-button v-if="canBrand('edit')&&row.status!=='listed'" link type="danger" :disabled="busy||!!pending" @click="removeIp(row)">删除</el-button>
+          <el-button v-if="missing(row).length && canBrand('edit')" link type="primary" @click="edit(row)">完善资料</el-button>
+          <el-button v-else-if="row.dirty && canBrand('publish') && !missing(row).length" link type="primary" :disabled="busy||!!pending" @click="more(row,'publish')">核对资料</el-button>
+          <el-button v-else link type="primary" @click="openIpPage(row,'BrandOverview')">查看详情</el-button>
+          <el-button link type="primary" @click="openIpPage(row,'NestInteractions')">{{ nestDirty(row)?'核对互动':'互动' }}</el-button>
           <el-dropdown @command="cmd=>more(row,cmd)">
             <el-button link>更多 ▾</el-button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item v-if="canBrand('publish')" command="publish" :disabled="!row.dirty||busy">发布更新</el-dropdown-item>
+                <el-dropdown-item v-if="canBrand('edit')" command="edit">编辑资料</el-dropdown-item>
+                <el-dropdown-item command="background">正式空窝背景</el-dropdown-item>
+                <el-dropdown-item v-if="canBrand('status')" command="toggle" :disabled="busy||!!pending||(row.status==='new'&&!!missing(row).length)">
+                  {{ row.status==='new'?'发布资料并开放新领养':row.status==='listed'?'关闭新领养':'开放新领养' }}
+                </el-dropdown-item>
                 <el-dropdown-item v-if="row.code&&canReadShop" command="products">查看关联商品</el-dropdown-item>
                 <el-dropdown-item v-if="canBrand('audit')" command="history">版本记录</el-dropdown-item>
                 <el-dropdown-item command="copyId">复制 IP ID</el-dropdown-item>
-                <el-dropdown-item command="expressions" divided>表情管理（暂未接入）</el-dropdown-item>
+                <el-dropdown-item command="expressions" divided>表情与动画</el-dropdown-item>
                 <el-dropdown-item v-if="canBrand('preview')" command="preview">表情预览</el-dropdown-item>
+                <el-dropdown-item v-if="canBrand('edit')&&row.status!=='listed'" divided command="delete" :disabled="busy||!!pending">
+                  <span class="danger-item">{{row.status==='new'?'删除未发布草稿':'移入已删除'}}</span>
+                </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -153,12 +155,14 @@
   </el-table>
 
   <div class="pagination">
-    <span>共 {{ total }} 个 IP<template v-if="onlyDirty">（当前页待发布 {{ displayedItems.length }} 个）</template></span>
+    <span>共 {{ total }} 个 IP</span>
     <el-pagination v-model:current-page="filters.page" :page-size="20" :total="total" layout="prev,pager,next" @current-change="searchPage"/>
   </div>
 
-  <el-dialog v-model="editOpen" :title="form.id?'编辑 IP 资料':'新增 IP'" width="min(660px,95vw)" :close-on-click-modal="false" :before-close="closeEdit" destroy-on-close>
+  </template>
+  <el-dialog v-model="editOpen" :title="room?'更换空窝背景':form.id?'编辑 IP 资料':'新增 IP'" width="min(660px,95vw)" :close-on-click-modal="false" :before-close="closeEdit" destroy-on-close>
     <el-form label-position="top" @submit.prevent="save(false)">
+      <template v-if="!room">
       <el-form-item v-if="form.id" label="IP ID">
         <div class="readonly-id-row">
           <el-input :model-value="form.id" readonly/>
@@ -170,7 +174,7 @@
         <el-form-item label="IP 名称" required>
           <el-input v-model="form.name" maxlength="60" show-word-limit placeholder="例如：桂花鸟"/>
         </el-form-item>
-        <el-form-item label="所属城市" required>
+        <el-form-item label="所属城市（发布前必填）">
           <el-select v-model="form.city" filterable allow-create default-first-option clearable placeholder="选择归属城市" style="width:100%">
             <el-option v-for="city in cities" :key="city" :label="city" :value="city"/>
           </el-select>
@@ -214,8 +218,9 @@
       </el-form-item>
 
       <el-form-item label="IP 头像（小程序封面 / 默认图）">
-        <BrandAssetPicker v-model="form.avatarAssetId" avatar :disabled="saving"/>
-        <small>同步写入「正常」表情位，用作小程序选鸟列表头像；首次发布前必须配置。</small>
+        <BrandAssetPicker v-model="form.avatarAssetId" @update:model-value="form.avatarEnabled=!!$event" avatar :disabled="saving"/>
+        <el-checkbox v-if="form.avatarAssetId && form.id" v-model="form.avatarEnabled">启用为正常头像</el-checkbox>
+        <small>小程序选鸟列表使用这张图。发布前须上传并启用。</small>
       </el-form-item>
 
       <el-form-item label="角色三视图（AI 涂鸦合照参考图）">
@@ -223,12 +228,13 @@
         <small>发布更新后，小程序「AI 涂鸦合照」将优先使用此三视图作为角色参考图。</small>
       </el-form-item>
 
-      <el-form-item label="小窝背景图（小鸟外出空窝背景）">
+      </template>
+      <el-form-item label="正式空窝背景（选填）">
         <BrandAssetPicker v-model="form.backgroundAssetId" background :disabled="saving"/>
         <small>发布更新后，小程序小鸟外出旅行或寄来礼物时将展示此空窝卧室背景图。</small>
       </el-form-item>
 
-      <el-form-item label="简介（选填）">
+      <el-form-item v-if="!room" label="简介（选填）">
         <el-input v-model="form.description" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="简短介绍该 IP 的角色故事或特点"/>
       </el-form-item>
     </el-form>
@@ -239,7 +245,7 @@
       <div class="dialog-footer">
         <el-button @click="closeEdit(()=>editOpen=false)" :disabled="saving">取消</el-button>
         <el-button :loading="saving&&saveMode==='draft'" :disabled="saving" @click="save(false)">保存草稿</el-button>
-        <el-button v-if="canBrand('publish')" type="primary" :loading="saving&&saveMode==='publish'" :disabled="saving||!!pending" @click="save(true)">保存并发布</el-button>
+        <el-button v-if="canBrand('publish')" type="primary" :loading="saving&&saveMode==='publish'" :disabled="saving||!!pending" @click="save(true)">保存并核对发布</el-button>
       </div>
     </template>
   </el-dialog>
@@ -247,8 +253,8 @@
   <BrandPreview v-model="previewOpen" :item="previewItem"/>
 
   <el-drawer v-model="historyOpen" title="版本记录" size="min(820px,95vw)">
-    <p>{{ historyItem?.name }} · 回滚只恢复内容，不改变当前上下架状态。</p>
-    <el-table :data="history" row-key="release_id">
+    <p>{{ historyItem?.name }} · 回滚只恢复资料，不改变新领养状态和小窝互动。</p>
+    <el-table :data="history">
       <el-table-column label="时间" min-width="180">
         <template #default="{row}">{{ formatTime(row.created_at) }}</template>
       </el-table-column>
@@ -257,7 +263,7 @@
       </el-table-column>
       <el-table-column label="版本 ID" min-width="155">
         <template #default="{row}">
-          <el-tooltip :content="row.release_id">
+          <el-tooltip v-if="row.release_id" :content="row.release_id">
             <el-button link :aria-label="'复制版本 ID '+row.release_id" @click="copy(row.release_id,'版本 ID')">
               {{ row.release_id.slice(0,12) }}… 复制
             </el-button>
@@ -267,7 +273,7 @@
       <el-table-column prop="nick_name" label="操作者" min-width="100"/>
       <el-table-column label="操作" min-width="100">
         <template #default="{row}">
-          <el-button v-if="canBrand('rollback')" link type="primary" :disabled="busy" @click="rollback(row)">回滚内容</el-button>
+          <el-button v-if="row.release_id && canBrand('rollback')" link type="primary" :disabled="busy" @click="rollback(row)">回滚内容</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -277,7 +283,10 @@
 
 <script setup>
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { api } from '@/api/operations'
+import { api, id } from '@/api/operations'
+import NestConfigNav from './nest/NestConfigNav.vue'
+import BrandOverview from './components/BrandOverview.vue'
+import { avatar, missing, adoptionLabel, profileLabel, nestDirty, nestLabel, confirmProfile } from './brandWorkflow'
 import { brandDetail, brandPayload, brandAction, canBrand, pendingBrandAction, retryBrandAction } from '@/api/brand-ip'
 import { buildIpCodeOptions, fetchShopIpCodeDict, getCityCodePrefix } from '@/constants/ipCodeDict'
 import useUserStore from '@/store/modules/user'
@@ -295,11 +304,20 @@ const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const pending = ref(pendingBrandAction())
-const onlyDirty = ref(false)
+const detailId = String(route.params.id || '')
+const room = route.name === 'BrandBackground'
+const selected = ref(null)
+let createRequest = ''
 const user = useUserStore()
+const createKey = 'brand-create-pending-' + user.id
+const unfinished = ref(null)
+try { unfinished.value=JSON.parse(sessionStorage.getItem(createKey)) } catch {}
+const codesById = ref({})
 const canReadShop = computed(() => user.permissions.includes('content:read'))
 
 const initialFilters = query => ({
+  dirtyOnly: query.dirtyOnly==='true',
+  nestPending: query.nestPending==='true',
   query: String(query.query || ''),
   city: String(query.city || ''),
   status: String(query.status || ''),
@@ -310,6 +328,8 @@ const initialFilters = query => ({
 const filters = reactive(initialFilters(route.query))
 const viewingDeleted = computed(() => filters.deleted === 'only')
 const listQuery = () => ({
+  ...(filters.dirtyOnly ? {dirtyOnly:'true'} : {}),
+  ...(filters.nestPending ? {nestPending:'true'} : {}),
   query: filters.query || '',
   city: filters.city || '',
   status: viewingDeleted.value ? '' : (filters.status || ''),
@@ -318,11 +338,7 @@ const listQuery = () => ({
   page: String(filters.page)
 })
 
-const statusLabel = { new: '未上架', listed: '已上架', delisted: '已下架' }
-const actionLabel = { list: '上架', delist: '下架', publish: '发布更新', rollback: '回滚', restore: '恢复' }
-
-const dirtyCount = computed(() => items.value.filter(i => i.dirty).length)
-const displayedItems = computed(() => onlyDirty.value ? items.value.filter(i => i.dirty) : items.value)
+const actionLabel = { list:'开放新领养',delist:'关闭新领养',publish:'发布资料',nest_publish:'发布互动',rollback:'资料回滚',restore:'恢复' }
 const pendingTitle = computed(() => {
   if (!pending.value) return ''
   const targetName = pending.value.name || items.value.find(i => i.id === pending.value.id)?.name || pending.value.id
@@ -335,16 +351,13 @@ const saving = ref(false)
 const saveMode = ref('draft')
 const form = ref({})
 const formError = ref('')
-const advancedOpen = ref([])
 let formOriginal = ''
 
 const shopIpCodeDict = ref([])
 const cityCodePrefix = computed(() => getCityCodePrefix(form.value.city))
-const usedIpCodes = computed(() => new Set(
-  items.value
-    .filter(item => item.id !== form.value.id && item.code)
-    .map(item => item.code)
-))
+const usedIpCodes = computed(() => new Set(Object.entries(codesById.value)
+  .filter(([key,code])=>key!==form.value.id && code)
+  .map(([,code])=>code.toUpperCase())))
 const ipCodeOptions = computed(() => buildIpCodeOptions(shopIpCodeDict.value, form.value.city, usedIpCodes.value))
 
 function onSelectIpCode(value) {
@@ -369,7 +382,10 @@ let searchTimer = null
 
 function formatTime(value) {
   if (!value) return '历史资料'
-  return String(value).replace(/\.0+$/, '')
+  if (/Z$|[+-]\d\d:\d\d$/.test(value)) {
+    return new Date(value).toLocaleString('sv-SE',{timeZone:'Asia/Shanghai'}).slice(0,16)
+  }
+  return String(value).replace('T',' ').slice(0,16)
 }
 
 async function load() {
@@ -377,14 +393,29 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
+    if (detailId) {
+      const detail = await brandDetail(detailId)
+      if (request === listRequest) selected.value = detail
+      return
+    }
     const result = await api('/brand-ips?' + new URLSearchParams({ ...listQuery(), size: 20 }))
     if (request !== listRequest) return
+    const lastPage = Math.max(1,Math.ceil(result.total / 20))
+    if (filters.page > lastPage) {
+      filters.page = lastPage
+      return await searchPage()
+    }
+    codesById.value = result.codesById || {}
     items.value = result.items
     total.value = result.total
     cities.value = result.cities
     deletedCount.value = Number(result.deletedCount || 0)
   } catch (e) {
-    if (request === listRequest) error.value = e.message
+    if (request === listRequest) {
+      error.value = e.message
+      items.value = []
+      selected.value = null
+    }
   } finally {
     if (request === listRequest) loading.value = false
   }
@@ -410,7 +441,7 @@ function debouncedSearch() {
 }
 
 function toggleDeletedView() {
-  onlyDirty.value = false
+  filters.dirtyOnly = filters.nestPending = false
   filters.deleted = viewingDeleted.value ? '' : 'only'
   filters.status = ''
   search()
@@ -418,7 +449,7 @@ function toggleDeletedView() {
 
 function reset() {
   clearTimeout(searchTimer)
-  onlyDirty.value = false
+  filters.dirtyOnly = filters.nestPending = false
   Object.assign(filters, initialFilters({}))
   searchPage()
 }
@@ -439,7 +470,7 @@ async function copy(value, label = 'IP ID') {
 
 function resolveNormalAvatar(detail) {
   const normal = detail?.expressions?.find(e => e.type === 'normal')
-  return normal?.assetId || detail?.coverAssetId || detail?.mainAssetId || ''
+  return normal?.assetId || ''
 }
 
 function withNormalAvatar(detail, avatarAssetId) {
@@ -448,7 +479,7 @@ function withNormalAvatar(detail, avatarAssetId) {
   if (Array.isArray(detail.expressions) && detail.expressions.length === 10) {
     payload.expressions = detail.expressions.map(entry => (
       entry.type === 'normal'
-        ? { ...entry, assetId: nextAvatar, listed: !!nextAvatar }
+        ? { ...entry, assetId: nextAvatar, listed: !!nextAvatar && detail.avatarEnabled }
         : entry
     ))
   }
@@ -457,15 +488,21 @@ function withNormalAvatar(detail, avatarAssetId) {
 
 async function edit(row) {
   formError.value = ''
-  advancedOpen.value = []
   try {
     if (canReadShop.value && !shopIpCodeDict.value.length) {
       fetchShopIpCodeDict().then(list => { shopIpCodeDict.value = list })
     }
     if (row) {
       const detail = await brandDetail(row.id)
-      form.value = { ...detail, avatarAssetId: resolveNormalAvatar(detail) }
+      if (detail.deleted) throw Error('该 IP 已删除，请先恢复。')
+      if (detailId && !room) {
+        const choices = await api('/brand-ips?size=1')
+        cities.value = choices.cities
+        codesById.value = choices.codesById || {}
+      }
+      form.value = { ...detail, avatarAssetId:resolveNormalAvatar(detail),avatarEnabled:!!avatar(detail) }
     } else {
+      createRequest = id()
       form.value = {
         name: '',
         description: '',
@@ -500,7 +537,36 @@ async function closeEdit(done) {
   done()
 }
 
+async function createOnce(body) {
+  sessionStorage.setItem(createKey,JSON.stringify(body))
+  unfinished.value=body
+  try {
+    const item = await api('/brand-ips',{method:'POST',body})
+    sessionStorage.removeItem(createKey)
+    unfinished.value=null
+    return item
+  } catch(e) {
+    if (e.status >= 400 && e.status < 500 && e.status!==408) {
+      sessionStorage.removeItem(createKey)
+      unfinished.value=null
+    }
+    throw e
+  }
+}
+
+async function recoverCreate() {
+  if (saving.value || !unfinished.value) return
+  saving.value=true
+  try {
+    const saved=await createOnce(unfinished.value)
+    openIpPage(saved,'BrandOverview')
+  } catch(e) {
+    error.value=e.message
+  } finally { saving.value=false }
+}
+
 async function save(andPublish = false) {
+  if (saving.value) return
   if (!form.value.name?.trim()) {
     formError.value = '请填写 IP 名称。'
     return
@@ -509,8 +575,8 @@ async function save(andPublish = false) {
     formError.value = '发布更新前请先选择所属城市。'
     return
   }
-  if (andPublish && !form.value.avatarAssetId) {
-    formError.value = '发布更新前请先上传或选择 IP 头像。'
+  if (andPublish && (!form.value.avatarAssetId || (form.value.id && !form.value.avatarEnabled))) {
+    formError.value = '发布前请先上传并启用正常头像。'
     return
   }
   saving.value = true
@@ -520,52 +586,35 @@ async function save(andPublish = false) {
     const item = form.value
     let saved
     if (item.id) {
-      const payload = withNormalAvatar(item, item.avatarAssetId)
+      const payload = room ? { ...brandPayload(item), backgroundAssetId:item.backgroundAssetId || null }
+        : withNormalAvatar(item, item.avatarAssetId)
       saved = await api('/brand-ips/' + encodeURIComponent(item.id), {
         method: 'PUT',
         body: { expectedVersion: item.draftVersion, content: payload }
       })
     } else {
-      const created = await api('/brand-ips', {
-        method: 'POST',
-        body: brandPayload(item)
-      })
-      if (item.avatarAssetId) {
-        const avatarPayload = withNormalAvatar(created, item.avatarAssetId)
-        saved = await api('/brand-ips/' + encodeURIComponent(created.id), {
-          method: 'PUT',
-          body: { expectedVersion: created.draftVersion, content: avatarPayload }
-        })
-      } else {
-        saved = created
-      }
+      saved = await createOnce({ ...brandPayload(item), avatarAssetId:item.avatarAssetId || '', requestId:createRequest })
     }
-    if (andPublish) {
-      try {
-        await brandAction(saved, 'publish')
-        editOpen.value = false
-        ElMessage.success('已保存并发布更新')
-      } catch (publishErr) {
-        form.value = { ...saved, avatarAssetId: resolveNormalAvatar(saved) }
-        formOriginal = JSON.stringify(form.value)
-        formError.value = '草稿已保存，但发布失败：' + publishErr.message
-      } finally {
-        pending.value = pendingBrandAction()
-      }
-    } else {
-      editOpen.value = false
-      ElMessage.success('草稿已保存，正式内容尚未改变')
-    }
-    await load()
+    form.value = { ...saved, avatarAssetId:resolveNormalAvatar(saved) }
+    formOriginal = JSON.stringify(form.value)
+    editOpen.value = false
+    if (detailId) selected.value = saved
+    if (andPublish) await operate(saved,'publish')
+    else ElMessage.success('草稿已保存，正式内容尚未改变')
+    if (!item.id) openIpPage(saved,'BrandOverview')
+    else if (!andPublish || error.value==='') await load()
   } catch (e) {
-    formError.value = e.message
+    if (!form.value.id && unfinished.value) {
+      editOpen.value=false
+      error.value='建档结果未确认，请用「确认建档结果」重试。'
+    } else formError.value=e.message
   } finally {
     saving.value = false
   }
 }
 
 function openIpPage(row, name) {
-  sessionStorage.setItem('brand-ip-list-scroll', String(window.scrollY))
+  if (!detailId) sessionStorage.setItem('brand-ip-list-scroll', String(window.scrollY))
   router.push({ name, params: { id: row.id }, query: listQuery() })
 }
 
@@ -577,9 +626,9 @@ async function toggleStatus(row) {
   if (row.status === 'listed') {
     try {
       await ElMessageBox.confirm(
-        `确定下架「${row.name}」？下架后小程序将不再开放该 IP 的新领养（已领养用户不受影响）。`,
-        '确认下架 IP',
-        { type: 'warning', confirmButtonText: '确认下架', cancelButtonText: '取消' }
+        `确定关闭「${row.official?.name || row.name}」的新领养？已领养用户和商品陈列不受影响。${row.unmappedEntities ? row.unmappedEntities+" 个同编码实体未关联，不受开关控制。" : ""}`,
+        '关闭新领养',
+        { type: 'warning', confirmButtonText: '确认关闭', cancelButtonText: '取消' }
       )
     } catch {
       return
@@ -596,7 +645,7 @@ async function removeIp(row) {
     ? `该 IP 关联了 ${row.mappedEntities} 个历史实体，软删除仅从列表隐藏，不影响已领养用户正常使用，`
     : '删除后将从列表隐藏，历史记录保留，'
   const message = isDraft
-    ? `确定删除未发布草稿「${row.name}」？素材原文件仍保留在素材库中。`
+    ? `此操作无法恢复。确定删除未发布草稿「${row.name}」？素材原文件仍保留在素材库中。`
     : `确定软删除「${row.name}」？${entityNote}可随时在「查看已删除」中恢复。`
   try {
     await ElMessageBox.confirm(message, isDraft ? '删除草稿' : '软删除 IP', {
@@ -622,7 +671,7 @@ async function removeIp(row) {
 
 async function restoreIp(row) {
   try {
-    await ElMessageBox.confirm(`确定恢复「${row.name}」？恢复后将回到列表（保持已下架状态）。`, '恢复 IP', {
+    await ElMessageBox.confirm(`确定恢复「${row.name}」？恢复后将回到列表（新领养保持关闭）。`, '恢复 IP', {
       type: 'info',
       confirmButtonText: '确认恢复',
       cancelButtonText: '取消'
@@ -637,15 +686,21 @@ async function operate(row, action, releaseId) {
   busy.value = true
   error.value = ''
   try {
+    if (['publish','list'].includes(action) && !await confirmProfile(row,action==='list')) {
+      ElMessage.info('未执行发布或开放操作，草稿已保留')
+      return
+    }
     await brandAction(row, action, releaseId)
     ElMessage.success(
       action === 'list' && row.status !== 'new' && row.dirty
-        ? '已上架，仍使用最近正式版本，草稿未发布'
+        ? '已使用正式版开放新领养，草稿未发布'
+        : action==='publish' && row.status==='new' ? '资料已发布，新领养仍关闭，可去发码'
         : actionLabel[action] + '成功'
     )
     await load()
   } catch (e) {
     error.value = e.message
+    ElMessage.error(e.message)
   } finally {
     busy.value = false
     pending.value = pendingBrandAction()
@@ -668,6 +723,10 @@ async function retry() {
 
 async function more(row, command) {
   try {
+    if (command === 'edit') return edit(row)
+    if (command === 'toggle') return toggleStatus(row)
+    if (command === 'delete') return removeIp(row)
+    if (command === 'background') return openIpPage(row,'BrandBackground')
     if (command === 'publish') {
       await operate(row, 'publish')
       return
@@ -690,13 +749,8 @@ async function more(row, command) {
       previewOpen.value = true
     } else if (command === 'history') {
       historyItem.value = row
-      history.value = await api('/brand-ips/' + row.id + '/history')
+      history.value = await api('/brand-ips/' + row.id + '/history?includeNest=true')
       historyOpen.value = true
-    } else if (command === 'delete') {
-      await ElMessageBox.confirm('仅删除未发布草稿，不删除素材原文件。确定删除？', '删除草稿', { type: 'warning' })
-      await api('/brand-ips/' + row.id + '?expectedVersion=' + encodeURIComponent(row.draftVersion), { method: 'DELETE' })
-      ElMessage.success('未发布草稿已删除')
-      await load()
     }
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') error.value = e.message
@@ -706,18 +760,19 @@ async function more(row, command) {
 async function rollback(release) {
   try {
     await ElMessageBox.confirm('恢复版本 ' + release.release_id + ' 的内容。当前上下架状态与草稿会保留，确定继续？', '回滚内容', { type: 'warning' })
-    const row = await brandDetail(historyItem.value.id)
+    const row = historyItem.value
     await operate(row, 'rollback', release.release_id)
-    history.value = await api('/brand-ips/' + row.id + '/history')
+    historyItem.value = await brandDetail(row.id)
+    history.value = await api('/brand-ips/' + row.id + '/history?includeNest=true')
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') error.value = e.message
   }
 }
 
-watch(() => route.query.brandIpId, () => {
+watch(() => route.query, () => {
   if (route.name !== 'BrandIps') return
   const next = initialFilters(route.query)
-  if (next.brandIpId === filters.brandIpId) return
+  if (JSON.stringify(next) === JSON.stringify(filters)) return
   Object.assign(filters, next)
   load()
 })
@@ -725,7 +780,7 @@ watch(() => route.query.brandIpId, () => {
 onMounted(async () => {
   await load()
   await nextTick()
-  window.scrollTo(0, Number(sessionStorage.getItem('brand-ip-list-scroll') || 0))
+  if (!detailId) window.scrollTo(0, Number(sessionStorage.getItem('brand-ip-list-scroll') || 0))
 })
 
 onBeforeUnmount(() => {
@@ -735,20 +790,17 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .brand-page{padding:24px;min-height:calc(100vh - 84px);background:#fff}
-.page-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;gap:12px}
+.brand-tools{display:flex;align-items:center;justify-content:flex-end;gap:16px;flex-wrap:wrap}
+.brand-tools a{color:var(--el-color-primary);font-size:14px;white-space:nowrap}
+.brand-tools a:hover{text-decoration:underline}
+.page-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-bottom:20px;gap:12px}
 .page-heading h2{font-size:22px;margin:0 0 6px}
 .page-heading p{margin:0;color:#7b8492;font-size:14px}
 .filters-box{padding:14px 18px 4px;background:#f7f9fc;border:1px solid #edf0f5;border-radius:8px;margin-bottom:18px}
 .status-tabs{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
-.dirty-count{color:#d97706;font-weight:600}
 .filters-form :deep(.el-form-item){margin-bottom:10px}
 .muted-text{color:#909399;font-size:12px}
 .name-link{font-weight:600;font-size:14px;padding:0}
-.status-cell{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
-.readiness-tags{display:flex;flex-wrap:wrap;gap:4px}
-.ready-pill{font-size:11px;padding:2px 6px;border-radius:4px;line-height:1.4}
-.ready-pill.is-ok{background:#edf7f0;color:#1e7e45}
-.ready-pill.is-miss{background:#fff4e5;color:#b45309}
 .danger-item{color:var(--el-color-danger)}
 .action-cell{display:flex;align-items:center;gap:10px;white-space:nowrap}
 .action-cell :deep(.el-button+.el-button){margin-left:0}
@@ -761,13 +813,28 @@ onBeforeUnmount(() => {
 .code-option-value{font-family:monospace;font-weight:600;color:#1f2937}
 .code-option-name{color:#606266;margin-right:auto}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.advanced-collapse{margin-top:8px;border-radius:6px}
-.advanced-collapse :deep(.el-collapse-item__header){font-size:13px;color:#7b8492}
 .dialog-footer{display:flex;justify-content:flex-end;gap:8px}
 small{display:block;color:#909399;line-height:1.7}
 .el-form-item :deep(.picker){width:100%}
+ .identity,.room-images{display:flex;align-items:center;gap:12px}
+.identity>div{min-width:0;overflow-wrap:anywhere}
+.identity small{color:#697788}
+.name-link{white-space:normal;text-align:left;height:auto;overflow-wrap:anywhere}
+.placeholder{background:#f1f5f9;border-radius:6px;min-width:60px;text-align:center;font-size:12px;color:#6c7a89;line-height:58px}
+.warn{color:#a45306}
+.workspace{min-height:270px}
+.workspace p{color:#5c6d81;line-height:1.7}
+.room-images{gap:60px;align-items:flex-start;margin-bottom:26px}
+.room-images :deep(.brand-image){width:135px;height:190px}
+.room-images :deep(.brand-image img){max-height:182px}
 @media(max-width:700px){
   .brand-page{padding:14px}
+  .status-tabs :deep(.el-radio-group){display:grid;grid-template-columns:1fr 1fr;width:100%;gap:4px}
+  .status-tabs :deep(.el-radio-button__inner){width:100%;border:1px solid #dcdfe6;border-radius:4px}
+  .brand-page :deep(.el-table-fixed-column--right){position:static}
+  .brand-page :deep(.el-table-fixed-column--right:before){display:none}
+  .workspace .room-images{gap:16px;flex-wrap:wrap}
+  .filters-form :deep(.el-input){max-width:100%}
   .page-heading p{max-width:220px}
   .filters-box{padding:10px}
   .form-grid{grid-template-columns:1fr}

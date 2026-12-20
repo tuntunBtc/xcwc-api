@@ -1,6 +1,7 @@
 import { getToken, removeToken } from '@/utils/auth'
 let redirectingToLogin = false
 const messages={
+ IP_DELETED:'该 IP 已移入已删除列表，请先恢复。',INVALID_CONTENT_ID:'编码只能使用英文字母、数字、下划线或短横线，最长 32 位。',
  BRAND_IP_LINKED_TO_SHOP_PRODUCTS:'此品牌 IP 已关联商品，请在商品管理中解除关联后再删除草稿。',
  SHOP_PRODUCT_DUPLICATE:'该商品 ID 已使用。',SHOP_VERSION_CONFLICT:'商品已被其他人修改，请读取最新商品。',SHOP_PRODUCT_NOT_FOUND:'商品不存在或已删除。',SHOP_BRAND_IP_NOT_FOUND:'所选品牌 IP 已不存在，请刷新后重新选择品牌。',
  ASSET_TYPE_MISMATCH:'图集和原声需分别选择正确的素材类型。',ANIMATION_EDITING_DISABLED:'当前环境未开放动画编辑。',INVALID_ANIMATION_TIMELINE:'请检查逐帧时间轴和总时长。',INVALID_ANIMATION_AUDIO:'请选择单音轨 AAC/M4A 文件。',ANIMATION_AUDIO_DURATION_MISMATCH:'原声时长与动画时长相差超过 100 毫秒。',AUDIO_VALIDATOR_UNAVAILABLE:'服务端暂时无法校验音频，请联系管理员。',

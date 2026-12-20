@@ -110,7 +110,7 @@ const DEFAULT_AI_PHOTO_PROMPT=`请参考我上传的两张图片，生成一张�
 
 输出比例与图一保持一致。画面中不要出现手机状态栏、应用界面或水印。`
 function resetAiPhotoPrompt(){doc.value.aiPhotoPrompt=DEFAULT_AI_PHOTO_PROMPT;dirty.value=true}
-const doc=ref({schemaVersion:1,characters:[],appearances:[],accessories:[],pages:[],products:[],aiPhotoPrompt:''}),version=ref('0'),published=ref(''),dirty=ref(false),loading=ref(false),busy=ref(false),error=ref(''),tab=ref('characters'),selected=ref(null),search=ref(''),assets=ref([]),history=ref([]),entities=ref([]),audits=ref([])
+const doc=ref({schemaVersion:1,characters:[],appearances:[],accessories:[],pages:[],products:[],aiPhotoPrompt:''}),version=ref('0'),published=ref(''),dirty=ref(false),loading=ref(false),busy=ref(false),error=ref(''),tab=ref(useRoute().query.tab==='entities'?'entities':'characters'),selected=ref(null),search=ref(''),assets=ref([]),history=ref([]),entities=ref([]),audits=ref([])
 const group=computed(()=>groups.find(g=>g.key===tab.value)),isContent=computed(()=>!!group.value),filtered=computed(()=>(doc.value[tab.value]||[]).filter(i=>(i.name||pageName(i.id)||'').includes(search.value)))
 const savedSnapshot=ref(JSON.stringify(doc.value));
 watch(doc,()=>{dirty.value=JSON.stringify(doc.value)!==savedSnapshot.value},{deep:true});

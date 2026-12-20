@@ -6,8 +6,9 @@ const store=useUserStore(), router=useRouter(),route=useRoute();const username=r
 function loginDestination(){
   const target=route.query.redirect
   if(typeof target!=='string')return '/index'
+  if(target==='/brand-ip-nest/sop')return target
   const {path,name}=router.resolve(target)
-  return ['NestInteractions','NestBackgrounds'].includes(name)&&/^\/brand-ip-nest\/[0-9a-f]{32}(?:\/backgrounds)?$/.test(path)?target:'/index'
+  return ['NestInteractions','NestBackgrounds','BrandOverview','BrandBackground'].includes(name)&&/^\/brand-ip-nest\/[0-9a-f]{32}(?:\/(?:backgrounds|room|overview))?$/.test(path)?target:'/index'
 }
 watch(()=>route.query.nestError,reason=>{if(nestTest && reason)error.value='后台会话暂未建立。'+String(reason)},{immediate:true})
 async function submit(){if(busy.value)return;busy.value=true;error.value='';try{await store.login({username:username.value,password:password.value});await router.push(loginDestination())}catch(e){error.value=e.message||'登录失败，请检查账号与密码'}finally{busy.value=false}}

@@ -3826,6 +3826,11 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/BrandIpDetail'
+                  deletedCount: {type: integer}
+                  codesById:
+                    type: object
+                    description: 全部已占用编码，按不可变 IP ID 索引，含已删除且可恢复的 IP。
+                    additionalProperties: {type: string}
                   total:
                     type: integer
                   cities:
@@ -3841,6 +3846,17 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
       parameters: &listBrandIpsParameters
+      - name: dirtyOnly
+        in: query
+        description: 仅资料待发布的 IP，在分页前筛选，含首次草稿。
+        schema: {type: boolean, default: false}
+      - name: nestPending
+        in: query
+        description: 互动草稿版高于已发布版，和其他条件取交集。
+        schema: {type: boolean, default: false}
+      - name: deleted
+        in: query
+        schema: {type: string, enum: [only, all]}
       - name: brandIpId
         in: query
         description: 按不可变的品牌 IP ID 精确定位，可与其他筛选条件组合。
@@ -3868,7 +3884,7 @@ paths:
           type: integer
     post:
       operationId: createBrandIp
-      summary: 新建未上架 IP 草稿
+      summary: 新建 IP 资料草稿，可同时写入正常头像
       security: &createBrandIpSecurity
       - adminBearer: []
       responses: &createBrandIpResponses
@@ -3891,7 +3907,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/BrandIpInput'
+              $ref: '#/components/schemas/BrandIpCreate'
   /admin/v1/bird/brand-ips/{id}:
     parameters: &pathParams76
     - name: id
@@ -4023,6 +4039,11 @@ paths:
     get:
       operationId: brandIpHistory
       summary: 当前 IP 最近 50 次发布操作
+      parameters:
+      - name: includeNest
+        in: query
+        description: 合并互动发布审计，互动记录 action 为 nest_publish，无资料 release_id，不支持资料回滚。
+        schema: {type: boolean, default: false}
       security: &brandIpHistorySecurity
       - adminBearer: []
       responses: &brandIpHistoryResponses
@@ -4516,19 +4537,29 @@ paths:
     - {name: id, in: path, required: true, schema: {type: string}, description: 稳定的小鸟角色 ID}
     get:
       operationId: getNestInteractionDraft
-      summary: 测试环境读取单只鸟的小窝互动草稿
-      description: 测试专用开关默认关闭。需 brand:read。首次读取返回零版本和空动作数组。
+      summary: 读取单只鸟的小窝互动草稿及已发布动作
+      description: 需 brand:read。首次读取返回零版本和空动作数组。
       security: [{adminBearer: []}]
       responses:
-        '200': &nestResponse
+        '200':
           description: 当前内容版本和素材绑定
-          content: {application/json: {schema: {$ref: '#/components/schemas/NestInteractionView'}}}
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/NestInteractionView'
+                - type: object
+                  properties:
+                    publishedActions:
+                      type: array
+                      description: 仅管理端读取互动草稿时提供的正式版本，未发布为空数组。
+                      items: {$ref: '#/components/schemas/NestInteractionAction'}
         '401': {description: 未登录}
         '403': {description: 缺少权限}
         '404': {description: 未启用或角色不存在}
     put:
       operationId: saveNestInteractionDraft
-      summary: 测试环境按版本保存整鸟草稿
+      summary: 按版本保存整鸟互动草稿
       description: 需 brand:edit。相同草稿不增加版本。视频及首尾帧引用已验证 OSS 上传记录的 ID，服务端生成 URL 和视频内容编码；已有视频和帧时尺寸须一致。enabled 为草稿动作启用意图。
       security: [{adminBearer: []}]
       requestBody:
@@ -4542,7 +4573,9 @@ paths:
                 expectedVersion: {type: integer, format: int64, minimum: 0}
                 actions: {type: array, maxItems: 128, items: {$ref: '#/components/schemas/NestInteractionAction'}}
       responses:
-        '200': *nestResponse
+        '200': &nestResponse
+          description: 当前内容版本和素材绑定
+          content: {application/json: {schema: {$ref: '#/components/schemas/NestInteractionView'}}}
         '400': {description: 素材引用、尺寸或动作配置错误}
         '401': {description: 未登录}
         '403': {description: 缺少权限}
@@ -4552,7 +4585,7 @@ paths:
     parameters: *nestParameters
     post:
       operationId: publishNestInteractions
-      summary: 测试环境发布当前角色草稿
+      summary: 发布当前角色互动草稿
       description: 需 brand:publish。启用的动作须有视频及首尾帧；同一版本重复发布不写入。成功后返回管理草稿及最新发布版本。
       security: [{adminBearer: []}]
       requestBody:
@@ -4574,7 +4607,7 @@ paths:
     parameters: *nestParameters
     get:
       operationId: getPublishedNestInteractions
-      summary: 测试小程序读取已发布互动配置
+      summary: 小程序读取已发布互动配置
       description: 网关测试前缀为 /test。返回网站已发布角色的互动快照，只包含启用的动作；响应的 version 与 publishedVersion 相同。
       security: []
       responses:
@@ -4918,12 +4951,29 @@ components:
         listed:
           type: boolean
           description: 此表情在草稿中的上架状态，发布后生效。历史草稿省略此字段时，已配置素材按上架处理。可选表情下架后保留素材，发布槽位使用正常图兜底；正常图必须有素材且已上架。
+    BrandIpCreate:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        requestId: {type: string, pattern: '^[A-Za-z0-9_-]{16,64}$', description: 同一管理员重试建档时复用}
+        avatarAssetId: {type: string, description: 新建时原子写入正常头像，不与 expressions 同传}
+        name: {$ref: '#/components/schemas/BrandIpInput/properties/name'}
+        code: {$ref: '#/components/schemas/BrandIpInput/properties/code'}
+        description: {$ref: '#/components/schemas/BrandIpInput/properties/description'}
+        city: {$ref: '#/components/schemas/BrandIpInput/properties/city'}
+        coverAssetId: {$ref: '#/components/schemas/BrandIpInput/properties/coverAssetId'}
+        turnaroundAssetId: {$ref: '#/components/schemas/BrandIpInput/properties/turnaroundAssetId'}
+        backgroundAssetId: {$ref: '#/components/schemas/BrandIpInput/properties/backgroundAssetId'}
+        expressions: {$ref: '#/components/schemas/BrandIpInput/properties/expressions'}
+        animation: {$ref: '#/components/schemas/BrandIpInput/properties/animation'}
     BrandIpInput:
       type: object
       additionalProperties: false
       required:
       - name
       properties:
+        turnaroundAssetId: {type: string, nullable: true}
         code:
           type: string
           maxLength: 32
@@ -4960,6 +5010,26 @@ components:
     BrandIpDetail:
       type: object
       properties:
+        turnaroundAssetId: {type: string, nullable: true}
+        deleted: {type: boolean}
+        deletedAt: {type: string}
+        nest:
+          type: object
+          properties:
+            version: {type: integer}
+            publishedVersion: {type: integer}
+        official:
+          type: object
+          description: 已发布资料摘要，首次发布前省略。比较标记相对于当前草稿。
+          properties:
+            name: {type: string}
+            city: {type: string}
+            description: {type: string}
+            avatarAssetId: {type: string}
+            turnaroundAssetId: {type: string}
+            backgroundAssetId: {type: string}
+            expressionsChanged: {type: boolean}
+            animationChanged: {type: boolean}
         name:
           type: string
           minLength: 1

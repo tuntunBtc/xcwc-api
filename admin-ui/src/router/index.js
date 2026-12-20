@@ -2,6 +2,9 @@ import { createWebHistory, createRouter } from 'vue-router'
 import Layout from '@/layout'
 export const constantRoutes = [
  {path:'/brand-ip-nest',component:Layout,hidden:true,children:[
+  {path:'sop',name:'NestSop',component:()=>import('@/views/operations/nest/NestSop.vue'),meta:{title:'小窝互动视频 SOP',activeMenu:'/brand-ips/list'}},
+  {path:':id/overview',name:'BrandOverview',component:()=>import('@/views/operations/brandIps.vue'),meta:{title:'IP 概览',activeMenu:'/brand-ips/list'}},
+  {path:':id/room',name:'BrandBackground',component:()=>import('@/views/operations/brandIps.vue'),meta:{title:'正式空窝背景',activeMenu:'/brand-ips/list'}},
   {path:':id',name:'NestInteractions',component:()=>import('@/views/operations/nest/Interactions.vue'),meta:{title:'小窝配置',activeMenu:'/brand-ips/list'}},
   {path:':id/backgrounds',name:'NestBackgrounds',component:()=>import('@/views/operations/nest/BackgroundCandidates.vue'),meta:{title:'候选背景',activeMenu:'/brand-ips/list'}}
  ]},

@@ -49,6 +49,10 @@ public class BrandIpService {
     }
     private Map<String,Object> revision(String id){var rows=db.queryForList("SELECT * FROM brand_ip_revision WHERE character_id=?",id);if(rows.isEmpty()){var fallback=new HashMap<String,Object>();fallback.put("draft_revision",0);fallback.put("state_revision",0);fallback.put("updated_at","");fallback.put("deleted_at",null);return fallback;}return rows.getFirst();}
     private Set<String> deletedIds(){return new HashSet<>(db.queryForList("SELECT character_id FROM brand_ip_revision WHERE deleted_at IS NOT NULL",String.class));}
+    private boolean deleted(String id){return revision(id).get("deleted_at")!=null;}
+    private void requireActive(String id){
+        if(deleted(id))throw ContentService.failure(HttpStatus.CONFLICT,"IP_DELETED");
+    }
     private String draftToken(JsonNode doc,String id){return revision(id).get("draft_revision")+":"+RegistrationService.digest(content.encode(normalized(doc,id)));}
     private String stateToken(JsonNode live,String id){var r=BrandIpContent.character(live,id);return revision(id).get("state_revision")+":"+(r==null?"new":r.path("adoptionEnabled").asBoolean()?"listed":"delisted");}
     private void check(String expected,String actual){if(!Objects.equals(expected,actual))throw ContentService.failure(HttpStatus.CONFLICT,"CONTENT_VERSION_CONFLICT");}
@@ -57,7 +61,19 @@ public class BrandIpService {
         db.update("UPDATE brand_ip_revision SET "+(state?"state_revision=state_revision+1":"draft_revision=draft_revision+1")+",updated_at=CURRENT_TIMESTAMP WHERE character_id=?",id);
     }
     public Map<String,Object> detail(String id){access.require("brand:read");return describe(draft(),content.published(),id);}
+    private record NestVersions(long version,long publishedVersion) {
+        boolean pending(){return version>publishedVersion;}
+    }
+    private static final NestVersions EMPTY_NEST = new NestVersions(0,0);
     private Map<String,Object> describe(JsonNode doc,JsonNode live,String id){
+        var versions=db.query("SELECT draft_version,published_version FROM nest_interaction_workspace WHERE character_id=?",
+            (rs,n)->new NestVersions(rs.getLong(1),rs.getLong(2)),id);
+        return describe(doc,live,id,versions.isEmpty()?EMPTY_NEST:versions.getFirst());
+    }
+    private boolean dirty(JsonNode doc,JsonNode live,String id){
+        return BrandIpContent.character(live,id)==null || !normalizedForComparison(doc,id).equals(normalizedForComparison(live,id));
+    }
+    private Map<String,Object> describe(JsonNode doc,JsonNode live,String id,NestVersions nest){
         var r=role(doc,id);var l=look(doc,r);var released=BrandIpContent.character(live,id);
         var out=new LinkedHashMap<String,Object>();out.put("id",id);out.put("code",r.path("code").asText());out.put("name",r.path("name").asText());out.put("description",r.path("description").asText());
         var brand=r.path("brand");
@@ -68,7 +84,24 @@ public class BrandIpService {
         out.put("turnaroundAssetId",brand.path("turnaroundAssetId").asText(null));
         out.put("backgroundAssetId",r.path("backgroundAssetId").asText(null));
         out.put("status",released==null?"new":released.path("adoptionEnabled").asBoolean()?"listed":"delisted");
-        out.put("dirty",released==null||!normalizedForComparison(doc,id).equals(normalizedForComparison(live,id)));
+        out.put("dirty",released==null);
+        out.put("nest",nest);
+        if(released!=null){
+            var online=normalizedForComparison(live,id);
+            var current=normalizedForComparison(doc,id);
+            out.put("dirty",!online.equals(current));
+            var oldBrand=released.path("brand");
+            var oldLook=look(live,released);
+            out.put("official",Map.of(
+                "name",released.path("name").asText(),"city",displayCity(oldBrand.path("cityName").asText()),
+                "description",released.path("description").asText(""),
+                "avatarAssetId",BrandIpContent.activeExpression(oldLook,"normal"),
+                "turnaroundAssetId",oldBrand.path("turnaroundAssetId").asText(""),
+                "backgroundAssetId",released.path("backgroundAssetId").asText(""),
+                "expressionsChanged",!current.at("/look/expressions").equals(online.at("/look/expressions"))
+                    || !current.at("/look/slots").equals(online.at("/look/slots")),
+                "animationChanged",!current.at("/look/animation").equals(online.at("/look/animation"))));
+        }
         var rev=revision(id);
         Object deletedAt=rev.get("deleted_at");
         out.put("draftVersion",draftToken(doc,id));out.put("stateVersion",stateToken(live,id));out.put("updatedAt",Objects.toString(rev.get("updated_at"),""));
@@ -92,7 +125,15 @@ public class BrandIpService {
         return list(query,city,status,brandIpId,"",page,size);
     }
     public Map<String,Object> list(String query,String city,String status,String brandIpId,String deleted,int page,int size){
-        access.require("brand:read");var d=draft();var live=content.published();var items=new ArrayList<Map<String,Object>>();var cities=new TreeSet<String>();
+        return list(query,city,status,brandIpId,deleted,page,size,false,false);
+    }
+    public Map<String,Object> list(String query,String city,String status,String brandIpId,String deleted,int page,int size,
+                                  boolean dirtyOnly,boolean nestPending){
+        access.require("brand:read");
+        var versions=new HashMap<String,NestVersions>();
+        db.query("SELECT character_id,draft_version,published_version FROM nest_interaction_workspace",
+            rs->{versions.put(rs.getString(1),new NestVersions(rs.getLong(2),rs.getLong(3)));});
+        var d=draft();var live=content.published();var items=new ArrayList<Map<String,Object>>();var cities=new TreeSet<String>();
         cities.addAll(BrandCityCodes.names());
         Set<String> deletedSet=deletedIds();
         String deletedMode=Objects.toString(deleted,"").trim().toLowerCase(Locale.ROOT);
@@ -101,8 +142,10 @@ public class BrandIpService {
         String exactId=Objects.toString(brandIpId,"");
         int deletedCount=0;
         var matching=new ArrayList<String>();
+        var usedCodes=new LinkedHashMap<String,String>();
         for(var r:d.path("characters")){
             String id=r.path("id").asText(),c=displayCity(r.path("brand").path("cityName").asText());if(!c.isBlank())cities.add(c);
+            usedCodes.put(id,r.path("code").asText());
             boolean isDeleted=deletedSet.contains(id);
             if(isDeleted)deletedCount++;
             if(!exactId.isEmpty()){
@@ -113,11 +156,13 @@ public class BrandIpService {
                 if(isDeleted)continue;
             }
             var published=BrandIpContent.character(live,id);String currentStatus=published==null?"new":published.path("adoptionEnabled").asBoolean()?"listed":"delisted";
+            if(nestPending && !versions.getOrDefault(id,EMPTY_NEST).pending())continue;
+            if(dirtyOnly && !dirty(d,live,id))continue;
             if((needle.isEmpty()||(r.path("name").asText()+" "+r.path("code").asText()+" "+id).toLowerCase(Locale.ROOT).contains(needle))&&(cityFilter.isEmpty()||cityFilter.equals(c))&&(status==null||status.isEmpty()||status.equals(currentStatus)))matching.add(id);
         }
         size=Math.max(1,Math.min(100,size));int from=(int)Math.min(matching.size(),(long)Math.max(0,page-1)*size);
-        for(String id:matching.subList(from,Math.min(matching.size(),from+size)))items.add(describe(d,live,id));
-        return Map.of("items",items,"total",matching.size(),"cities",cities,"deletedCount",deletedCount);
+        for(String id:matching.subList(from,Math.min(matching.size(),from+size)))items.add(describe(d,live,id,versions.getOrDefault(id,EMPTY_NEST)));
+        return Map.of("items",items,"total",matching.size(),"cities",cities,"deletedCount",deletedCount,"codesById",usedCodes);
     }
     private static String displayCity(String city) {
         return BrandCityCodes.code(city)==null?city:BrandCityCodes.name(city);
@@ -125,16 +170,43 @@ public class BrandIpService {
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Map<String,Object> create(JsonNode input){
-        var actor=access.require("brand:edit");var workspace=lock();var d=lockedDraft(workspace);if(d.path("characters").size()>=500)throw ContentRules.fail("CONTENT_TOO_LARGE");
+        var actor=access.require("brand:edit");var workspace=lock();var d=lockedDraft(workspace);
+        if(!(input instanceof ObjectNode body))throw ContentRules.fail("CONTENT_OBJECT_REQUIRED");
+        if(body.has("requestId") && !body.get("requestId").isTextual())throw ContentRules.fail("INVALID_REQUEST_ID");
+        var fields=body.deepCopy();
+        String request=fields.path("requestId").asText(null);
+        fields.remove("requestId");
+        String hash=RegistrationService.digest("brand-create:"+content.encode(fields));
+        if(request!=null){
+            var prior=content.replay(actor.id(),request,hash);
+            if(prior!=null)return describe(d,content.published(),(String)prior.get("id"));
+        }
+        if(d.path("characters").size()>=500)throw ContentRules.fail("CONTENT_TOO_LARGE");
         String id=keys.randomKey(16),lookId=keys.randomKey(16);var r=d.withArray("characters").addObject();r.put("id",id).put("code",id).put("name","未命名 IP").put("description","").put("defaultAppearanceId",lookId).put("adoptionEnabled",false);
         var l=d.withArray("appearances").addObject();l.put("id",lookId).put("characterId",id).put("name","默认造型").put("price",0).put("available",true);l.putObject("slots");
         var live=content.published();
-        apply(d,live,id,input,true);write(d);touch(id,false);content.audit(actor,"BRAND_IP_CREATE",id);return describe(d,live,id);
+        var avatar=fields.remove("avatarAssetId");
+        if(avatar!=null && !avatar.isTextual())throw ContentRules.fail("INVALID_ASSET_ID");
+        if(avatar!=null && !avatar.asText("").isBlank()){
+            if(fields.has("expressions"))throw ContentRules.fail("INVALID_EXPRESSION_STATE");
+            var entries=fields.putArray("expressions");
+            for(String type:BrandIpContent.STATES){
+                boolean normal="normal".equals(type);
+                entries.addObject().put("id",expressionId(lookId,type)).put("type",type)
+                    .put("name",NAMES.get(BrandIpContent.STATES.indexOf(type)))
+                    .put("assetId",normal?avatar.asText():"").put("listed",normal);
+            }
+        }
+        apply(d,live,id,fields,true);
+        write(d);touch(id,false);content.audit(actor,"BRAND_IP_CREATE",id);
+        if(request!=null)db.update("INSERT INTO content_command(actor_id,request_id,payload_hash,result_json) VALUES(?,?,?,?)",
+            actor.id(),content.requestKey(request),hash,content.encode(Map.of("id",id)));
+        return describe(d,live,id);
     }
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Map<String,Object> save(String id,String expected,JsonNode input){
         var actor=access.require("brand:edit");var workspace=lock();var d=lockedDraft(workspace);var live=content.published();
-        check(expected,draftToken(d,id));apply(d,live,id,input,false);write(d);touch(id,false);content.audit(actor,"BRAND_IP_SAVE",id);return describe(d,live,id);
+        requireActive(id);check(expected,draftToken(d,id));apply(d,live,id,input,false);write(d);touch(id,false);content.audit(actor,"BRAND_IP_SAVE",id);return describe(d,live,id);
     }
     private void write(JsonNode d){String value=content.encode(d);if(value.length()>2000000)throw ContentRules.fail("CONTENT_TOO_LARGE");db.update("UPDATE content_workspace SET draft=?,version=version+1 WHERE id=1",value);}
     private void apply(ObjectNode d,JsonNode live,String id,JsonNode input,boolean creating){
@@ -244,6 +316,7 @@ public class BrandIpService {
         String hash=RegistrationService.digest(content.encode(Arrays.asList("brand-command",id,action,draftVersion,stateVersion,releaseId)));
         var replay=content.replay(actor.id(),requestId,hash);if(replay!=null)return replay;
         if(action.equals("restore")){
+            if(!deleted(id))throw ContentService.failure(HttpStatus.CONFLICT,"CONTENT_VERSION_CONFLICT");
             check(draftVersion,draftToken(d,id));
             if(db.queryForObject("SELECT COUNT(*) FROM brand_ip_revision WHERE character_id=?",Integer.class,id)==0)db.update("INSERT INTO brand_ip_revision(character_id) VALUES(?)",id);
             db.update("UPDATE brand_ip_revision SET deleted_at=NULL,draft_revision=draft_revision+1,updated_at=CURRENT_TIMESTAMP WHERE character_id=?",id);
@@ -252,6 +325,7 @@ public class BrandIpService {
             db.update("INSERT INTO content_command(actor_id,request_id,payload_hash,result_json) VALUES(?,?,?,?)",actor.id(),content.requestKey(requestId),hash,content.encode(result));
             return result;
         }
+        requireActive(id);
         check(stateVersion,stateToken(live,id));
         boolean first=BrandIpContent.character(live,id)==null;
         if(action.equals("publish")||(action.equals("list")&&first)){check(draftVersion,draftToken(d,id));validateCity(d,id);}
@@ -264,6 +338,17 @@ public class BrandIpService {
         db.update("INSERT INTO content_command(actor_id,request_id,payload_hash,result_json) VALUES(?,?,?,?)",actor.id(),content.requestKey(requestId),hash,content.encode(result));
         return result;
     }
+    public List<Map<String,Object>> combinedHistory(String id){
+        access.require("brand:audit");role(draft(),id);
+        return ContentService.apiRows(db.queryForList("""
+            SELECT h.id,h.release_id,h.action,h.created_at,u.nick_name FROM brand_ip_history h
+            LEFT JOIN sys_user u ON u.user_id=h.actor_id WHERE h.character_id=?
+            UNION ALL
+            SELECT oper_id,NULL,'nest_publish',oper_time,oper_name FROM sys_oper_log
+            WHERE title='NEST_PUBLISH' AND oper_param=? AND status=0
+            ORDER BY created_at DESC LIMIT 50
+            """,id,id));
+    }
     public List<Map<String,Object>> history(String id){access.require("brand:audit");role(draft(),id);return ContentService.apiRows(db.queryForList("SELECT h.id,h.release_id,h.action,h.created_at,u.nick_name FROM brand_ip_history h LEFT JOIN sys_user u ON u.user_id=h.actor_id WHERE character_id=? ORDER BY h.id DESC LIMIT 50",id));}
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Map<String,Object> preview(String id){
@@ -273,7 +358,7 @@ public class BrandIpService {
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public void delete(String id,String expected){
         var actor=access.require("brand:edit");var workspace=lock();var d=lockedDraft(workspace);check(expected,draftToken(d,id));
-        role(d,id);
+        role(d,id);requireActive(id);
         var published=BrandIpContent.character(content.published(),id);
         if(published!=null&&published.path("adoptionEnabled").asBoolean())throw ContentRules.fail("PUBLISHED_ITEM_CANNOT_BE_DELETED");
         if(shop.hasExplicitBrandIpLink(id))throw ContentService.failure(HttpStatus.CONFLICT,"BRAND_IP_LINKED_TO_SHOP_PRODUCTS");

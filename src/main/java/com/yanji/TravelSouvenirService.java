@@ -234,10 +234,17 @@ public class TravelSouvenirService {
         String today = todayBeijing(at);
 
         var latestRows = db.queryForList(
-            "SELECT * FROM pet_travel_trip WHERE user_id = ? AND pet_id = ? ORDER BY created_at DESC LIMIT 1",
+            "SELECT * FROM pet_travel_trip WHERE user_id = ? AND pet_id = ? ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
             userId, targetPet
         );
         Map<String, Object> latest = latestRows.isEmpty() ? null : latestRows.getFirst();
+
+        // 修复旧版本在特产全部停用时留下的无礼物待领取行程。
+        if (latest != null && "GIFT_READY".equals(latest.get("status")) && latest.get("souvenir_id") == null) {
+            db.update("UPDATE pet_travel_trip SET status='COMPLETED', updated_at=? WHERE id=?",
+                Timestamp.from(at), latest.get("id"));
+            latest.put("status", "COMPLETED");
+        }
 
         if (latest != null && "TRAVELING".equals(latest.get("status"))) {
             String tripId = (String) latest.get("id");
@@ -251,8 +258,8 @@ public class TravelSouvenirService {
                 // 旅行结束：归来并寄送礼物
                 String souvenirId = pickSouvenirId(quality, tripId + ":" + today);
                 db.update(
-                    "UPDATE pet_travel_trip SET status = 'GIFT_READY', souvenir_id = ?, updated_at = ? WHERE id = ?",
-                    souvenirId, Timestamp.from(at), tripId
+                    "UPDATE pet_travel_trip SET status = ?, souvenir_id = ?, updated_at = ? WHERE id = ?",
+                    souvenirId == null ? "COMPLETED" : "GIFT_READY", souvenirId, Timestamp.from(at), tripId
                 );
                 if (souvenirId != null) {
                     String usId = UUID.randomUUID().toString().replace("-", "");
@@ -313,8 +320,8 @@ public class TravelSouvenirService {
         }
 
         Integer pendingCount = db.queryForObject(
-            "SELECT COUNT(*) FROM user_souvenir WHERE user_id = ? AND status = 'PENDING'",
-            Integer.class, userId
+            "SELECT COUNT(*) FROM user_souvenir WHERE user_id = ? AND pet_id = ? AND status = 'PENDING'",
+            Integer.class, userId, targetPet
         );
         int pending = pendingCount == null ? 0 : pendingCount;
         int spentToday = stepsSpentToday(userId, today);
@@ -347,17 +354,19 @@ public class TravelSouvenirService {
         }
         String petId = body.petId().trim();
         int todaySteps = Math.max(0, body.todaySteps());
-        Instant at = now();
-        String today = todayBeijing(at);
-
         var rows = db.queryForList(
-            "SELECT * FROM pet_travel_trip WHERE user_id = ? AND pet_id = ? AND status = 'TRAVELING' ORDER BY created_at DESC LIMIT 1",
+            "SELECT * FROM pet_travel_trip WHERE user_id = ? AND pet_id = ? ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
             userId, petId
         );
         if (rows.isEmpty()) {
             throw fail(HttpStatus.CONFLICT, "NO_ACTIVE_TRAVEL", "小鸟当前不在外出旅行中");
         }
         Map<String, Object> trip = rows.getFirst();
+        Instant at = now();
+        if (!"TRAVELING".equals(trip.get("status")) || !at.isBefore(((Timestamp) trip.get("return_at")).toInstant())) {
+            throw fail(HttpStatus.CONFLICT, "NO_ACTIVE_TRAVEL", "本趟旅行已结束，未扣除步数");
+        }
+        String today = todayBeijing(at);
         String tripId = (String) trip.get("id");
         if (boolVal(trip.get("canned_sent"))) {
             throw fail(HttpStatus.CONFLICT, "CANNED_ALREADY_SENT", "本趟旅行已经寄过爱心罐头啦");

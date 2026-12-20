@@ -53,7 +53,7 @@ const uploadHint=computed(()=>{
   if(isAudio.value)return '支持单音轨 AAC/M4A，最大 10 MB。原声时长需与动画时长匹配。'
   if(props.avatar)return '支持 PNG、JPEG 和 WebP，最大 10 MB。建议使用透明底或居中构图，用作小程序选鸟列表头像与默认图。'
   if(props.sprite)return '支持 PNG、JPEG 和 WebP，最大 10 MB。图集按横向从左到右逐行读取。'
-  if(props.background)return '支持 PNG、JPEG 和 WebP，最大 10 MB。建议使用竖版图片（此字段暂未接入小程序展示）。'
+  if(props.background)return '支持 PNG、JPEG 和 WebP，最大 10 MB。建议使用竖版空窝图，发布资料后用于小鸟外出场景。'
   if(props.turnaround)return '支持 PNG、JPEG 和 WebP，最大 10 MB。建议上传包含正/侧/背视角的角色三视图，供 AI 涂鸦合照参考。'
   return '支持 PNG、JPEG 和 WebP，最大 10 MB。表情可使用透明 WebP 或 PNG，并保持同一画布比例和脚底位置。'
 })

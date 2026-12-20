@@ -30,7 +30,7 @@
     </div>
     <div class="toolbar-right">
       <el-button v-if="canBrand('preview')" @click="preview" :disabled="busy">预览表情</el-button>
-      <el-button v-if="canBrand('publish')" type="primary" @click="publish" :disabled="busy||!!pending||!item?.dirty||!normalReady">发布更新</el-button>
+      <el-button v-if="canBrand('publish')" type="primary" @click="publish" :disabled="busy||!!pending||!item?.dirty||!normalReady">发布资料</el-button>
     </div>
   </div>
 
@@ -118,6 +118,7 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { onBeforeRouteLeave } from 'vue-router'
 import { api } from '@/api/operations'
+import { confirmProfile } from './brandWorkflow'
 import { brandDetail, brandPayload, brandAction, canBrand, pendingBrandAction, retryBrandAction } from '@/api/brand-ip'
 import BrandImage from './components/BrandImage.vue'
 import BrandAssetPicker from './components/BrandAssetPicker.vue'
@@ -296,8 +297,9 @@ async function publish() {
   busy.value = true
   error.value = ''
   try {
+    if (!await confirmProfile(item.value)) return
     await brandAction(item.value, 'publish')
-    ElMessage.success('当前 IP 内容已发布，上下架状态保持不变')
+    ElMessage.success('整份 IP 资料已发布，新领养状态保持不变')
     await load()
   } catch (e) {
     error.value = e.message

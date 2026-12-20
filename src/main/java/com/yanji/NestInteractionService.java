@@ -22,6 +22,13 @@ public class NestInteractionService {
         this.db=db; this.content=content; this.access=access;
     }
     public record View(String characterId,long version,long publishedVersion,JsonNode actions) {}
+    public record DraftView(String characterId,long version,long publishedVersion,JsonNode actions,JsonNode publishedActions) {}
+    public DraftView compareDraft(String id){
+        access.require("brand:read");
+        requireRole(id,false);
+        var s=snapshot(id,false);
+        return new DraftView(id,s.version(),s.published(),stripRetired(s.draft()),stripRetired(s.live()));
+    }
     private record Snapshot(long version,long published,JsonNode draft,JsonNode live) {}
     private record Asset(String url,String mime,int width,int height,String sha) {}
     private Snapshot snapshot(String id, boolean lock) {
@@ -36,6 +43,11 @@ public class NestInteractionService {
 
     private void requireRole(String id, boolean lock) {
         if(BrandIpContent.character(draftContent(lock),id)==null)throw ContentService.failure(HttpStatus.NOT_FOUND,"CHARACTER_NOT_FOUND");
+    }
+    private void requireWritable(String id){
+        requireRole(id,true);
+        if(db.queryForObject("SELECT COUNT(*) FROM brand_ip_revision WHERE character_id=? AND deleted_at IS NOT NULL",Integer.class,id)>0)
+            throw ContentService.failure(HttpStatus.CONFLICT,"IP_DELETED");
     }
     private void checkVersion(Long expected, long current) {
         if(expected==null)throw invalid("NEST_VERSION_REQUIRED");
@@ -56,7 +68,7 @@ public class NestInteractionService {
 
     @Transactional public View save(String id,Long expected,JsonNode actions) {
         var actor=access.require("brand:edit");
-        requireRole(id,true);
+        requireWritable(id);
         var previous=snapshot(id,true);
         checkVersion(expected,previous.version());
         ArrayNode normalized=normalize(actions,false);
@@ -70,7 +82,7 @@ public class NestInteractionService {
 
     @Transactional public View publish(String id,Long expected) {
         var actor=access.require("brand:publish");
-        requireRole(id,true);
+        requireWritable(id);
         var previous=snapshot(id,true);
         checkVersion(expected,previous.version());
         if(previous.version()==0)throw invalid("NEST_DRAFT_EMPTY");
@@ -110,7 +122,7 @@ public class NestInteractionService {
 
     @Transactional public Backgrounds saveBackgrounds(String id, Long version, List<String> ids) {
         var actor = access.require("brand:edit");
-        requireRole(id,true);
+        requireWritable(id);
         var old = backgrounds(id);
         checkVersion(version,old.version());
         if (ids == null || ids.size() > 64 || new HashSet<>(ids).size() != ids.size()) throw invalid("INVALID_BACKGROUND_LIST");

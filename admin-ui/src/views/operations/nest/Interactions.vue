@@ -1,6 +1,9 @@
 <template>
 <section class="nest-admin">
   <NestConfigNav :bird-name="bird?.name" :asset-id="bird?.mainAssetId" :subtitle="birdSubtitle"/>
+  <el-alert v-if="bird?.status==='new'" type="warning" :closable="false" title="资料尚未发布。发布互动后，小程序仍需等资料发布才能读取。">
+    <RouterLink :to="{name:'BrandOverview',params:route.params,query:route.query}">去核对资料</RouterLink>
+  </el-alert>
   <header class="section-head">
     <div>
       <h2>互动动作</h2>
@@ -366,28 +369,59 @@ async function confirm(text) {
   catch { return false }
 }
 
+function changes(previous, draft) {
+  const before = new Map(previous.map(a=>[a.actionCode,a]))
+  const after = new Map(draft.filter(a=>a.enabled).map(a=>[a.actionCode,a]))
+  const lines = []
+  for (const [code, old] of before) {
+    if (!after.has(code)) lines.push('停用 · ' + old.name)
+  }
+  for (const [code, next] of after) {
+    const old = before.get(code)
+    if (!old) { lines.push('新增 · ' + next.name); continue }
+    const edits = []
+    if (old.name!==next.name) edits.push('原名「'+old.name+'」')
+    if (old.sound!==next.sound) edits.push(next.sound?'开启原声':'关闭原声')
+    if (old.videoId!==next.videoId) edits.push('更换视频')
+    if (old.firstFrameId!==next.firstFrameId) edits.push('更换首帧')
+    if (old.lastFrameId!==next.lastFrameId) edits.push('更换尾帧')
+    if (edits.length) lines.push(next.name+' · '+edits.join('、'))
+  }
+  return lines
+}
+
 async function publish() {
-  const enabledNow = actions.value.filter(a => a.enabled)
-  const msg = enabledNow.length
-    ? '将当前整套小窝互动发布到小程序？停用的动作不会出现在发布结果中。'
-    : '当前没有任何已启用的动作！发布后将清空线上全部小窝互动（退回静态图），确定继续吗？'
-  if (!canBrand('publish') || busy.value || publishBlockers.value.length || !await confirm(msg)) return
+  if (!canBrand('publish') || busy.value || dirty.value || conflict.value || recovery.value || publishBlockers.value.length) return
   publishing.value = true
   try {
-    clearTimeout(timer)
-    await save()
-    if (dirty.value || conflict.value) return
-    if (publishBlockers.value.length) {
-      error.value = publishBlockers.value[0]
-      return
+    const [fresh, detail] = await Promise.all([api(endpoint),brandDetail(birdId)])
+    if (fresh.version!==version.value || fresh.publishedVersion!==published.value) {
+      conflict.value = true
+      throw Error('互动版本已变化，请读取最新草稿。')
     }
+    if (!Array.isArray(fresh.publishedActions)) throw Error('未能核对已发布的互动，请刷新并重试。')
+    const lines = changes(fresh.publishedActions, fresh.actions)
+    const clear = !fresh.actions.some(a=>a.enabled)
+    const msg = [
+      detail.name+' · 即将发布整套互动第 '+fresh.version+' 版',
+      ...(clear ? ['将清空线上全部互动并退回静态图！'] : []),
+      ...(detail.status==='new' ? ['资料未发布，小程序暂时无法读取。'] : []),
+      ...(lines.length ? lines : ['已启用动作没有变化。'])
+    ].join('\n')
+    await ElMessageBox.confirm(msg,'核对互动变化',{
+      type:clear?'warning':'info', confirmButtonText:clear?'确认清空互动':'发布整套互动',
+      cancelButtonText:'返回核对',closeOnClickModal:false,customClass:'nest-review'
+    })
+    if (dirty.value || conflict.value || version.value!==fresh.version || gone) return
     const result = await api(endpoint + '/publish', { method: 'POST', body: { expectedVersion: version.value } })
     error.value = ''
     version.value = result.version
     published.value = result.publishedVersion
     status.value = '小窝互动已发布'
-    ElMessage.success('小窝互动已发布到小程序')
+    ElMessage.success(detail.status==='new'?'互动已发布，待资料发布后可读取':'小窝互动已发布')
   } catch (e) {
+    if (e==='cancel' || e==='close') return
+    if (e.code==='NEST_VERSION_CONFLICT') conflict.value=true
     error.value = '发布失败。' + reason(e)
   } finally {
     publishing.value = false
@@ -587,4 +621,8 @@ summary{cursor:pointer}
 aside{position:sticky;top:12px;max-height:90vh;overflow:auto}
 code{overflow-wrap:anywhere}
 @media(max-width:800px){.editor{display:flex;flex-direction:column}.editor>*{width:100%}aside{position:static}.nest-admin{padding:10px}}
+</style>
+
+<style>
+.nest-review .el-message-box__message{white-space:pre-line;max-height:55vh;overflow:auto;line-height:1.8}
 </style>

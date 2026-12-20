@@ -173,6 +173,12 @@ class TravelSouvenirActivityTest {
             .andExpect(jsonPath("$.homeState").value("GIFT_READY"))
             .andExpect(jsonPath("$.pendingGiftCount").value(1));
 
+        // A second pet stays home while the account still has the first pet's pending gift.
+        mvc.perform(get("/bird/v1/me/travel/status?petId=other-pet&allowAutoDepart=false").header("Authorization", userAuth))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.homeState").value("AT_HOME"))
+            .andExpect(jsonPath("$.pendingGiftCount").value(0));
+
         // Claim the pending souvenir -> moves to claimed and completes trip
         String listBody = mvc.perform(get("/bird/v1/me/souvenirs").header("Authorization", userAuth))
             .andExpect(status().isOk())
@@ -185,5 +191,39 @@ class TravelSouvenirActivityTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.pending.length()").value(0))
             .andExpect(jsonPath("$.claimed.length()").value(1));
+        mvc.perform(get("/bird/v1/me/travel/status?petId=" + petId + "&allowAutoDepart=false").header("Authorization", userAuth))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.homeState").value("AT_HOME"))
+            .andExpect(jsonPath("$.pendingGiftCount").value(0));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void expiredTripRejectsFoodAndCanDepartAgainWithoutSouvenirs() throws Exception {
+        String user = "u_travel_00000000000000000000001";
+        String auth = seedUserToken(user);
+        Timestamp start = Timestamp.from(Instant.now().minus(2, ChronoUnit.DAYS));
+        db.update("""
+            INSERT INTO pet_travel_trip(id,user_id,pet_id,status,quality,departure_steps,duration_hours,
+                departed_at,return_at,help_triggered,created_at,updated_at)
+            VALUES('expired',?,'pet-expired','TRAVELING','POOR',3000,36,?,?,TRUE,?,?)
+            """, user, start, Timestamp.from(Instant.now().minusSeconds(1)), start, start);
+        mvc.perform(post("/bird/v1/me/travel/canned-food").header("Authorization", auth)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("petId", "pet-expired", "todaySteps", 9000))))
+            .andExpect(status().isConflict());
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM user_step_spend WHERE trip_id='expired'", Integer.class));
+        db.update("UPDATE travel_souvenir SET enabled=FALSE");
+        String path = "/bird/v1/me/travel/status?petId=pet-expired&todaySteps=9000";
+        mvc.perform(get(path).header("Authorization", auth))
+            .andExpect(jsonPath("$.trip.status").value("COMPLETED"))
+            .andExpect(jsonPath("$.trip.quality").value("POOR"))
+            .andExpect(jsonPath("$.trip.cannedSent").value(false));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM user_souvenir WHERE trip_id='expired'", Integer.class));
+        db.update("UPDATE pet_travel_trip SET status='GIFT_READY', return_at=? WHERE id='expired'",
+            Timestamp.from(Instant.now().minus(4, ChronoUnit.DAYS)));
+        mvc.perform(get(path).header("Authorization", auth))
+            .andExpect(jsonPath("$.trip.status").value("TRAVELING"));
+        assertEquals("COMPLETED", db.queryForObject("SELECT status FROM pet_travel_trip WHERE id='expired'", String.class));
     }
 }

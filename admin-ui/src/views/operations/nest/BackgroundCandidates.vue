@@ -1,6 +1,7 @@
 <template>
   <section class="background-page">
     <NestConfigNav :bird-name="birdName" :asset-id="birdAssetId" :subtitle="birdSubtitle"/>
+    <el-alert v-if="unpublished" title="资料尚未发布。可在后台准备候选背景，发布资料后开发版才能读取。" type="info" :closable="false"/>
     <header class="page-heading">
       <div>
         <h1>候选背景</h1>
@@ -82,6 +83,7 @@ const path = '/brand-ips/' + encodeURIComponent(birdId) + '/background-candidate
 const limit = 64
 const editable = canBrand('edit')
 const uploadable = editable && useUserStore().permissions.includes('content:edit')
+const unpublished = ref(false)
 const birdName = ref('')
 const birdAssetId = ref('')
 const birdSubtitle = ref('')
@@ -129,6 +131,7 @@ async function load() {
   error.value = ''
   try {
     const [item, data] = await Promise.all([brandDetail(birdId), api(path)])
+    unpublished.value = item.status === 'new'
     birdName.value = item.name
     birdAssetId.value = item.mainAssetId || ''
     birdSubtitle.value = [item.city || '城市待完善', item.code ? 'IP 编码：' + item.code : ''].filter(Boolean).join(' · ')

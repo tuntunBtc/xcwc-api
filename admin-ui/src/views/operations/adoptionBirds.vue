@@ -264,12 +264,12 @@
             <el-option
               v-for="b in brandOptions"
               :key="b.characterId"
-              :label="`${b.name}（${b.cityName} · ${b.cityCode}）${b.adoptionEnabled ? '' : ' [暂未上架]'}`"
+              :label="`${b.name}（${b.cityName} · ${b.cityCode}）${b.adoptionEnabled ? '' : ' [新领养已关闭]'}`"
               :value="b.characterId"
             />
           </el-select>
           <div v-if="selectedBrand && !selectedBrand.adoptionEnabled" class="warn-hint">
-            提示：该品牌 IP 当前在「品牌 IP 管理」处于未上架/下架状态，领养码可以先生成并导出，但用户需等 IP 上架后才能领养。
+            提示：该 IP 已发布资料但未开放新领养。可先生成和导出领养码，开放新领养后用户才能领养。
           </div>
         </el-form-item>
         <el-row :gutter="12">
@@ -622,12 +622,13 @@ function resetTasks() {
 
 function openCreateTask() {
   createForm.taskName = ''
-  createForm.characterId = ''
+  createForm.characterId = brandOptions.value.some(b=>b.characterId===taskQuery.characterId) ? taskQuery.characterId : ''
   createForm.ipCode = ''
   createForm.batchNo = ''
   createForm.count = 10
   createForm.initialActive = true
   createForm.remark = ''
+  if (createForm.characterId) onSelectBrand(createForm.characterId)
   createDialogVisible.value = true
 }
 
@@ -871,6 +872,17 @@ function onTabChange(tab) {
 }
 
 function syncRoute() {
+  const role = typeof route.query.characterId === 'string' ? route.query.characterId : ''
+  taskQuery.characterId = query.characterId = role
+  taskQuery.page = query.page = 1
+  query.taskId = query.query = ''
+  if (role) {
+    activeTab.value = route.query.view === 'birds' ? 'birds' : 'tasks'
+    if (route.query.view === 'create' && canManage.value) {
+      if (brandOptions.value.some(b=>b.characterId===role)) openCreateTask()
+      else ElMessage.warning('无法预选此 IP，请核对资料是否已发布。')
+    }
+  }
   const code = typeof route.query.birdCode === 'string' ? route.query.birdCode.trim() : ''
   if (code) {
     activeTab.value = 'birds'
@@ -887,8 +899,8 @@ onMounted(async () => {
   await loadBrandOptions()
   syncRoute()
 })
-watch(() => route.query.birdCode, (val) => {
-  if (val) syncRoute()
+watch(() => [route.query.birdCode, route.query.characterId, route.query.view], () => {
+  if (route.name === 'AdoptionBirds') syncRoute()
 })
 </script>
 

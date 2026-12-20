@@ -15,14 +15,18 @@ public class BrandIpController {
     public Object list(@RequestParam(defaultValue="") String query, @RequestParam(defaultValue="") String city,
                        @RequestParam(defaultValue="") String status, @RequestParam(defaultValue="") String brandIpId,
                        @RequestParam(defaultValue="") String deleted,
+                       @RequestParam(defaultValue="false") boolean dirtyOnly,
+                       @RequestParam(defaultValue="false") boolean nestPending,
                        @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size) {
-        return service.list(query, city, status, brandIpId, deleted, page, size);
+        return service.list(query, city, status, brandIpId, deleted, page, size, dirtyOnly, nestPending);
     }
     @PostMapping public ResponseEntity<?> create(@RequestBody JsonNode content){return ResponseEntity.status(201).body(service.create(content));}
     @GetMapping("/{id}") public Object detail(@PathVariable String id){return service.detail(id);}
     @PutMapping("/{id}") public Object save(@PathVariable String id,@RequestBody Save input){return service.save(id,input.expectedVersion(),input.content());}
     @PostMapping("/{id}/actions") public Object action(@PathVariable String id,@RequestBody Action input){return service.action(id,input.action(),input.draftVersion(),input.stateVersion(),input.requestId(),input.releaseId());}
-    @GetMapping("/{id}/history") public Object history(@PathVariable String id){return service.history(id);}
+    @GetMapping("/{id}/history") public Object history(@PathVariable String id,@RequestParam(defaultValue="false") boolean includeNest){
+        return includeNest ? service.combinedHistory(id) : service.history(id);
+    }
     @PostMapping("/{id}/preview") public Object preview(@PathVariable String id){return service.preview(id);}
     @DeleteMapping("/{id}") public ResponseEntity<?> delete(@PathVariable String id,@RequestParam String expectedVersion){service.delete(id,expectedVersion);return ResponseEntity.noContent().build();}
 }

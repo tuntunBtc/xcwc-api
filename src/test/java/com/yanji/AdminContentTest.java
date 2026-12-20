@@ -26,7 +26,10 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.web.context.request.*;
 
-@SpringBootTest(properties="management-content.directory=${java.io.tmpdir}/xcwc-content-tests")
+@SpringBootTest(properties={
+    "management-content.directory=${java.io.tmpdir}/xcwc-content-tests",
+    "spring.datasource.url=${TEST_DB_URL:jdbc:h2:mem:brand_content;MODE=MySQL;DB_CLOSE_DELAY=-1}"
+})
 @AutoConfigureMockMvc @ActiveProfiles("test")
 class AdminContentTest {
     @Autowired BrandIpService brands;
@@ -224,12 +227,60 @@ class AdminContentTest {
             brandInput(current).put("code","hangzhou-xihu"))).hasMessageContaining("PUBLISHED_IDENTITY_CANNOT_CHANGE");
         // 已下架且无实体关联的 IP 允许软删除，历史发布快照与编码保持受保护
         brands.delete("yellow",current.get("draftVersion").toString());
-        assertThat(brands.detail("yellow")).containsEntry("deleted",true);
+        var removed=brands.detail("yellow");
+        assertThat(removed).containsEntry("deleted",true);
+        assertThatThrownBy(()->brandAction("yellow","list",current,requestId())).hasMessageContaining("IP_DELETED");
+        assertThatThrownBy(()->brands.save("yellow",removed.get("draftVersion").toString(),brandInput(removed)))
+            .hasMessageContaining("IP_DELETED");
+        mvc.perform(put("/admin/v1/bird/brand-ips/yellow/nest-interactions").header("Authorization",admin)
+            .contentType("application/json").content("{\"expectedVersion\":0,\"actions\":[]}"))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("IP_DELETED"));
+        context(admin);
         assertEquals("HANGZHOU-XiHu",BrandIpContent.character(content.published(),"yellow").path("code").asText());
         db.update("INSERT INTO nest_background_candidates(character_id,version,images_json) VALUES(?,?,?)",
             "yellow",1,"[{\"imageId\":\"previous-background\"}]");
         mvc.perform(get("/bird/v1/background-candidates/yellow")).andExpect(status().isOk())
             .andExpect(jsonPath("$.images[0].imageId").value("previous-background"));
+    }
+
+    @Test void atomicBrandCreationAndWorkQueue() throws Exception {
+        var payload=json.createObjectNode().put("name","备货").put("city","杭州")
+            .put("avatarAssetId",asset).put("requestId",requestId());
+        var first=brands.create(payload);
+        var id=first.get("id").toString();
+        assertEquals(asset,first.get("mainAssetId"));
+        assertEquals(id,brands.create(payload).get("id"));
+        assertThatThrownBy(()->brands.create(payload.deepCopy().put("name","冲突"))).hasMessageContaining("IDEMPOTENCY_CONFLICT");
+        assertThatThrownBy(()->brands.create(payload.deepCopy().put("requestId",requestId()).put("avatarAssetId","bad")));
+        assertEquals(1,brands.list("","","","",1,20).get("total"));
+        brandAction(id,"publish",first,requestId());
+        var saved=brands.detail(id);
+        assertThat(saved).containsEntry("status","delisted").containsEntry("dirty",false);
+        for(int i=1;i<20;i++){
+            var row=brands.create(payload.deepCopy().put("name","正式"+i).put("requestId",requestId()));
+            brandAction(row.get("id").toString(),"publish",row,requestId());
+        }
+        var last=brands.create(payload.deepCopy().put("requestId",requestId()).put("name","最后"));
+        var key=last.get("id").toString();
+        db.update("INSERT INTO nest_interaction_workspace(character_id,draft_version,draft_json) VALUES(?,1,'[]')",key);
+        for(String filter:List.of("dirtyOnly","nestPending")){
+            mvc.perform(get("/admin/v1/bird/brand-ips").header("Authorization",admin).param(filter,"true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(key)).andExpect(jsonPath("$.items[0].nest.version").value(1));
+        }
+        mvc.perform(get("/admin/v1/bird/brand-ips/"+key+"/nest-interactions").header("Authorization",admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.publishedActions").isArray());
+        mvc.perform(post("/admin/v1/bird/brand-ips/"+key+"/nest-interactions/publish").header("Authorization",admin)
+            .contentType("application/json").content("{\"expectedVersion\":1}")).andExpect(status().isOk());
+        mvc.perform(get("/admin/v1/bird/brand-ips/"+key+"/history").param("includeNest","true").header("Authorization",admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$[0].action").value("nest_publish"));
+        context(admin);
+        assertEquals(0,brands.list("","","","","",1,20,false,true).get("total"));
+        var changed=brands.save(id,saved.get("draftVersion").toString(),brandInput(saved).put("name","修改后"));
+        brandAction(id,"list",changed,requestId());
+        var opened=brands.detail(id);
+        assertThat(opened).containsEntry("status","listed").containsEntry("dirty",true);
+        assertEquals("备货",json.valueToTree(opened).at("/official/name").asText());
     }
 
     @Test void brandLookupUsesExactIdAndHonorsOtherFilters() throws Exception {
@@ -252,8 +303,11 @@ class AdminContentTest {
         String id=draft.get("id").toString();
         db.update("INSERT INTO nest_background_candidates(character_id,version,images_json) VALUES(?,?,?)",
             id,1,"[{\"imageId\":\"draft-background\"}]");
+        mvc.perform(get("/admin/v1/bird/brand-ips/"+id+"/background-candidates").header("Authorization",admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.images[0].imageId").value("draft-background"));
         mvc.perform(get("/bird/v1/background-candidates/"+id)).andExpect(status().isOk())
-            .andExpect(jsonPath("$.images[0].imageId").value("draft-background"));
+            .andExpect(jsonPath("$.images.length()").value(0));
+        context(admin);
 
         brands.delete(id,draft.get("draftVersion").toString());
         mvc.perform(get("/bird/v1/background-candidates/"+id)).andExpect(status().isOk())
