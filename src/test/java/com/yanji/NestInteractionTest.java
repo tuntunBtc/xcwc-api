@@ -73,5 +73,38 @@ class NestInteractionTest {
         mvc.perform(get(liveUrl)).andExpect(jsonPath("$.actions[0].enabled").value(true));
         mvc.perform(post(adminUrl+"/publish").header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":4}")).andExpect(status().isOk());
         mvc.perform(get(liveUrl)).andExpect(jsonPath("$.actions.length()").value(0)).andExpect(jsonPath("$.version").value(4));
+
+        // P1-3: explicit trigger mapping validation, persistence, and live exposure
+        String customFull="""
+            {"actionCode":"emotion-71177029015d407ba748cb2b547a23d5","name":"吃饱喝足","group":"emotion","sound":true,"enabled":true,"videoId":"%s","firstFrameId":"%s","lastFrameId":"%s","triggers":["feed","water"]}
+            """.formatted(video,frame,frame);
+        String dupTrigger=action.replace("\"sound\":false","\"sound\":false,\"triggers\":[\"feed\"]");
+        String badTrigger=action.replace("\"sound\":false","\"sound\":false,\"triggers\":[\"unknown_trigger\"]");
+        save(4,awake+","+customFull+","+dupTrigger).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("NEST_TRIGGER_INVALID"));
+        save(4,awake+","+badTrigger).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("NEST_TRIGGER_INVALID"));
+        save(4,awake+","+customFull).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(5))
+            .andExpect(jsonPath("$.actions[1].triggers[0]").value("feed"))
+            .andExpect(jsonPath("$.actions[1].triggers[1]").value("water"));
+        mvc.perform(post(adminUrl+"/publish").header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":5}")).andExpect(status().isOk());
+        mvc.perform(get(liveUrl)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.actions[1].triggers[0]").value("feed"))
+            .andExpect(jsonPath("$.actions[1].triggers[1]").value("water"));
+
+        // P1-2: history snapshots recorded on publish & restore-to-draft keeps live untouched
+        var historyResp=mvc.perform(get(adminUrl+"/history").header("Authorization",admin))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(3))
+            .andExpect(jsonPath("$[0].version").value(5))
+            .andExpect(jsonPath("$[2].version").value(3))
+            .andReturn().getResponse().getContentAsString();
+        var historyTree=new com.fasterxml.jackson.databind.ObjectMapper().readTree(historyResp);
+        long v3HistoryId=historyTree.get(2).get("id").asLong();
+        mvc.perform(post(adminUrl+"/restore").header("Authorization",admin).contentType("application/json")
+            .content("{\"expectedVersion\":5,\"historyId\":"+v3HistoryId+"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.version").value(6))
+            .andExpect(jsonPath("$.publishedVersion").value(5))
+            .andExpect(jsonPath("$.actions[1].actionCode").value("eat"));
+        mvc.perform(get(liveUrl)).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(5));
     }
 }

@@ -25,6 +25,7 @@
       <el-button v-if="dirty && error" :disabled="busy" @click="retrySave">重试保存</el-button>
       <el-button v-if="conflict" :disabled="busy" @click="readLatest">读取最新草稿</el-button>
       <el-button :disabled="!comparableActions.length" @click="compareOpen=true">首尾帧对比</el-button>
+      <el-button @click="openHistory">互动历史</el-button>
       <el-button v-if="canBrand('publish')" type="primary" :disabled="busy || dirty || conflict || !!recovery || !version || version===published || publishBlockers.length>0" @click="publish">发布互动</el-button>
     </div>
 
@@ -33,6 +34,90 @@
         <li v-for="msg in publishBlockers" :key="msg">{{ msg }}</li>
       </ul>
     </el-alert>
+
+    <el-alert
+      v-if="sleepBaseChanged"
+      type="warning"
+      show-icon
+      closable
+      class="blocker-alert"
+      title="睡眠基准图 B 已发生变化，请重新检查「睡眠待机」和「触摸唤醒」的首尾帧衔接（原有动作已保留，不会自动覆盖）。"
+      @close="sleepBaseChanged=false"
+    />
+
+    <section class="ref-assets" aria-label="视频制作基准图">
+      <div class="ref-assets-head">
+        <h3>视频制作基准图</h3>
+        <small>制作新视频或换装时，直接下载以下三张基准图保持外观与机位一致。</small>
+      </div>
+      <div class="ref-grid">
+        <div class="ref-card">
+          <div class="ref-thumb">
+            <BrandImage v-if="bird?.turnaroundAssetId" :asset-id="bird.turnaroundAssetId"/>
+            <span v-else class="ref-empty">未配置</span>
+          </div>
+          <div class="ref-info">
+            <strong>角色三视图</strong>
+            <small>来源：角色资料</small>
+            <el-button v-if="bird?.turnaroundAssetId" link type="primary" size="small" @click="downloadTurnaround">下载原图</el-button>
+            <RouterLink v-else class="ref-link" :to="{name:'BrandOverview',params:route.params,query:route.query}">去资料页上传</RouterLink>
+          </div>
+        </div>
+
+        <div class="ref-card">
+          <div class="ref-thumb">
+            <FrameThumbnail v-if="baseFrameA?.firstFrameUrl" :key="baseFrameA.firstFrameUrl" :url="mediaPath(baseFrameA.firstFrameUrl)" label="图 A 站立基准" :queue="frameQueue"/>
+            <span v-else class="ref-empty">待生成</span>
+          </div>
+          <div class="ref-info">
+            <strong>图 A · 站立基准</strong>
+            <small>来源：清醒待机首帧</small>
+            <el-button v-if="baseFrameA?.firstFrameUrl" link type="primary" size="small" @click="download(baseFrameA, edges[0])">下载图 A</el-button>
+            <small v-else class="ref-hint">上传「清醒待机」后自动生成</small>
+          </div>
+        </div>
+
+        <div class="ref-card">
+          <div class="ref-thumb">
+            <FrameThumbnail v-if="baseFrameB?.lastFrameUrl" :key="baseFrameB.lastFrameUrl" :url="mediaPath(baseFrameB.lastFrameUrl)" label="图 B 睡眠基准" :queue="frameQueue"/>
+            <span v-else class="ref-empty">待生成</span>
+          </div>
+          <div class="ref-info">
+            <strong>图 B · 睡眠基准</strong>
+            <small>来源：趴下入睡尾帧</small>
+            <el-button v-if="baseFrameB?.lastFrameUrl" link type="primary" size="small" @click="download(baseFrameB, edges[1])">下载图 B</el-button>
+            <small v-else class="ref-hint">上传「趴下入睡」后自动生成</small>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="trigger-box" aria-label="触发场景绑定">
+      <div class="ref-assets-head">
+        <h3>触发场景绑定</h3>
+        <small>明确指定喂食、喂水、点击脚部时播放的视频动作（支持多场景复用同一条视频，后台试玩与小程序一致）。</small>
+      </div>
+      <div class="trigger-grid">
+        <div v-for="t in triggerDefs" :key="t.key" class="trigger-item">
+          <label>{{ t.label }}</label>
+          <el-select
+            :model-value="triggerTarget(t.key)"
+            size="small"
+            clearable
+            :disabled="!editable || busy || !!recovery || conflict"
+            :placeholder="'默认（' + t.defaultLabel + '）'"
+            @change="val => setTrigger(t.key, val)"
+          >
+            <el-option
+              v-for="opt in triggerActionOptions"
+              :key="opt.actionCode"
+              :label="opt.name + (opt.enabled ? '' : '（未启用）')"
+              :value="opt.actionCode"
+            />
+          </el-select>
+        </div>
+      </div>
+    </section>
 
     <div class="editor">
       <fieldset class="editing-fields" :disabled="!!recovery || conflict || !loaded">
@@ -44,52 +129,92 @@
           <p v-if="!filteredGroupActions(g.id).length" class="group-empty">
             {{ onlyIncomplete ? '本分组全部动作已配齐素材' : '暂无动作' }}
           </p>
-          <article v-for="a in filteredGroupActions(g.id)" :key="a.actionCode" :class="{'is-primary-action': a.actionCode==='awake_idle'}">
-            <div class="row">
-              <div>
+          <article
+            v-for="a in filteredGroupActions(g.id)"
+            :key="a.actionCode"
+            class="action-card"
+            :class="{'is-primary-action': a.actionCode==='awake_idle', 'is-expanded': isExpanded(a.actionCode)}"
+          >
+            <div class="row compact-row" @click="toggleExpand(a.actionCode)">
+              <div class="compact-thumb" @click.stop="a.videoUrl ? watchClip(a) : toggleExpand(a.actionCode)">
+                <FrameThumbnail v-if="a.firstFrameUrl" :key="a.firstFrameUrl" :url="mediaPath(a.firstFrameUrl)" :label="a.name" :queue="frameQueue"/>
+                <span v-else class="empty">+</span>
+              </div>
+              <div class="compact-main">
                 <div class="action-title-line">
                   <strong>{{ a.name }}</strong>
-                  <span v-if="a.actionCode==='awake_idle'" class="awake-badge">小窝默认画面（取此首帧）</span>
+                  <span v-if="a.actionCode==='awake_idle'" class="awake-badge">小窝默认画面</span>
                   <span v-else-if="sleepCodes.includes(a.actionCode)" class="sleep-badge">睡眠联动</span>
+                  <span v-if="videoSpecs[a.actionCode]" class="spec-pill" :class="videoSpecs[a.actionCode].warnings.length ? 'is-warn' : 'is-ok'">
+                    {{ videoSpecs[a.actionCode].summary }}
+                  </span>
                 </div>
                 <div class="readiness-line">
                   <span class="ready-pill" :class="a.videoId?'is-ok':'is-miss'">视频{{ a.videoId?' ✓':' ✗' }}</span>
                   <span class="ready-pill" :class="a.firstFrameId?'is-ok':'is-miss'">首帧{{ a.firstFrameId?' ✓':' ✗' }}</span>
                   <span class="ready-pill" :class="a.lastFrameId?'is-ok':'is-miss'">尾帧{{ a.lastFrameId?' ✓':' ✗' }}</span>
-                  <small class="code-inline">编码 <code>{{ a.actionCode }}</code></small>
+                  <small class="code-inline"><code>{{ a.actionCode }}</code></small>
                 </div>
               </div>
-              <el-switch v-model="a.enabled" active-text="启用" :disabled="!editable || busy" @change="val=>onToggleEnabled(a,val)"/>
+              <div class="compact-right" @click.stop>
+                <el-switch v-model="a.enabled" active-text="启用" :disabled="!editable || busy" @change="val=>onToggleEnabled(a,val)"/>
+                <el-button
+                  v-if="editable && !a.videoId && !isExpanded(a.actionCode)"
+                  size="small"
+                  type="primary"
+                  plain
+                  :disabled="busy || !uploadable"
+                  @click="pick(a,'video')"
+                >上传视频</el-button>
+                <el-button size="small" link type="primary" @click="toggleExpand(a.actionCode)">
+                  {{ isExpanded(a.actionCode) ? '收起' : '编辑' }}
+                </el-button>
+              </div>
             </div>
-            <div class="toolbar">
-              <el-button v-if="editable" size="small" :type="a.videoId?'default':'primary'" :plain="!a.videoId" :disabled="busy || !uploadable" @click="pick(a,'video')">{{ a.videoId?'更换视频':'上传视频（自动提取首尾帧）' }}</el-button>
-              <el-button v-if="editable" size="small" :disabled="busy || !library.length" @click="openLibrary(a)">从已用素材选择</el-button>
-              <el-button size="small" :disabled="!a.videoUrl" @click="watchClip(a)">单条试看</el-button>
-              <el-checkbox v-model="a.sound" :disabled="!editable || busy" @change="changed">原声</el-checkbox>
-              <template v-if="editable && !builtinCodes.includes(a.actionCode)">
-                <el-button link size="small" :disabled="busy" @click="rename(a)">改名</el-button>
-                <el-button link size="small" type="danger" :disabled="busy" @click="remove(a)">删除动作</el-button>
-              </template>
-              <el-button v-if="editable && a.videoId" link size="small" type="danger" :disabled="busy" @click="clearVideo(a)">移除视频</el-button>
-            </div>
-            <details>
-              <summary>素材详情</summary>
-              <small>{{ a.videoId ? '视频素材 ID　'+a.videoId : '视频待配置' }}</small>
-              <small v-if="a.videoCode">内容编码　{{ a.videoCode }}</small>
-            </details>
-            <div class="frames">
-              <div v-for="e in edges" :key="e.key">
-                <FrameThumbnail v-if="a[e.key+'Url']" :key="a[e.key+'Url']" :url="mediaPath(a[e.key+'Url'])" :label="a.name+e.name" :queue="frameQueue"/>
-                <span v-else class="empty">待配置</span>
-                <div>
-                  <b>{{ e.name }}</b>
-                  <div class="frame-links">
-                    <button v-if="editable" type="button" :disabled="busy || !uploadable" @click="pick(a,e.key)">{{ a[e.key+'Id']?'替换':'上传' }}</button>
-                    <button v-if="editable && a.videoUrl" type="button" :disabled="busy || !uploadable" @click="extract(a,e)">重新提取</button>
-                    <button v-if="a[e.key+'Url']" type="button" @click="download(a,e)">下载</button>
+
+            <div v-if="isExpanded(a.actionCode)" class="action-detail">
+              <div class="toolbar">
+                <el-button v-if="editable" size="small" :type="a.videoId?'default':'primary'" :plain="!a.videoId" :disabled="busy || !uploadable" @click="pick(a,'video')">{{ a.videoId?'更换视频':'上传视频（自动提取首尾帧）' }}</el-button>
+                <el-button v-if="editable" size="small" :disabled="busy || !library.length" @click="openLibrary(a)">从已用素材选择</el-button>
+                <el-button size="small" :disabled="!a.videoUrl" @click="watchClip(a)">单条试看</el-button>
+                <el-checkbox v-model="a.sound" :disabled="!editable || busy" @change="changed">原声</el-checkbox>
+              </div>
+              <div v-if="videoSpecs[a.actionCode]?.warnings?.length" class="spec-warning-bar">
+                规格提醒：{{ videoSpecs[a.actionCode].warnings.join('；') }}
+              </div>
+              <div class="frames">
+                <div v-for="e in edges" :key="e.key">
+                  <FrameThumbnail v-if="a[e.key+'Url']" :key="a[e.key+'Url']" :url="mediaPath(a[e.key+'Url'])" :label="a.name+e.name" :queue="frameQueue"/>
+                  <span v-else class="empty">待配置</span>
+                  <div>
+                    <b>{{ e.name }}</b>
+                    <div class="frame-links">
+                      <button v-if="a[e.key+'Url']" type="button" @click="download(a,e)">下载</button>
+                      <span v-else class="frame-empty-hint">上传视频自动提取</span>
+                    </div>
                   </div>
                 </div>
               </div>
+              <details class="advanced-ops">
+                <summary>高级操作（首尾帧替换/重提、素材详情{{ editable ? '、移除视频' : '' }}）</summary>
+                <div class="advanced-body">
+                  <div v-if="editable" class="advanced-actions">
+                    <el-button size="small" :disabled="busy || !uploadable" @click="pick(a,'firstFrame')">{{ a.firstFrameId?'替换首帧':'上传首帧' }}</el-button>
+                    <el-button size="small" :disabled="busy || !uploadable" @click="pick(a,'lastFrame')">{{ a.lastFrameId?'替换尾帧':'上传尾帧' }}</el-button>
+                    <el-button v-if="a.videoUrl" size="small" :disabled="busy || !uploadable" @click="extract(a,edges[0])">重提首帧</el-button>
+                    <el-button v-if="a.videoUrl" size="small" :disabled="busy || !uploadable" @click="extract(a,edges[1])">重提尾帧</el-button>
+                    <template v-if="!builtinCodes.includes(a.actionCode)">
+                      <el-button size="small" :disabled="busy" @click="rename(a)">改名</el-button>
+                      <el-button size="small" type="danger" plain :disabled="busy" @click="remove(a)">删除动作</el-button>
+                    </template>
+                    <el-button v-if="a.videoId" size="small" type="danger" plain :disabled="busy" @click="clearVideo(a)">移除视频</el-button>
+                  </div>
+                  <div class="advanced-meta">
+                    <small>{{ a.videoId ? '视频素材 ID：' + a.videoId : '视频待配置' }}</small>
+                    <small v-if="a.videoCode">内容编码：{{ a.videoCode }}</small>
+                  </div>
+                </div>
+              </details>
             </div>
           </article>
         </section>
@@ -102,11 +227,47 @@
   </template>
 
   <input ref="fileInput" hidden type="file" @change="fromFile">
-  <el-dialog v-model="libraryOpen" title="选用已有素材">
-    <div class="library-list">
-      <el-button v-for="item in library" :key="item.videoId" :disabled="busy" @click="useExisting(item)">{{ item.name }}</el-button>
+  <el-dialog v-model="libraryOpen" title="选用已有视频素材" width="min(760px, 95vw)" destroy-on-close>
+    <p class="compare-tip">从当前 IP 已上传的互动视频中直接复用（含首尾帧），无需重复上传。</p>
+    <div class="video-lib-grid">
+      <article v-for="item in library" :key="item.videoId" class="video-lib-card">
+        <div class="video-lib-thumb" @click="watchClip(item)">
+          <FrameThumbnail v-if="item.firstFrameUrl" :key="item.firstFrameUrl" :url="mediaPath(item.firstFrameUrl)" :label="item.name" :queue="frameQueue"/>
+          <span v-else class="empty">无帧</span>
+        </div>
+        <div class="video-lib-info">
+          <strong>{{ item.name }}</strong>
+          <small>{{ videoUsageCount(item.videoId) }} 处动作使用</small>
+          <div class="video-lib-actions">
+            <el-button size="small" type="primary" :disabled="busy" @click="useExisting(item)">选用</el-button>
+            <el-button size="small" link @click="watchClip(item)">试看</el-button>
+          </div>
+        </div>
+      </article>
     </div>
   </el-dialog>
+  <el-drawer v-model="historyOpen" title="小窝互动历史版本" size="min(680px, 95vw)" destroy-on-close>
+    <p class="compare-tip">每次发布互动都会自动保存完整快照。点击「恢复为新草稿」仅写入草稿供试玩核对，不会直接影响线上用户。</p>
+    <el-empty v-if="!historyLoading && !historyRows.length" description="暂无互动发布记录（新发布的版本将自动记录在此）"/>
+    <div v-else v-loading="historyLoading" class="history-list">
+      <article v-for="row in historyRows" :key="row.id" class="history-card">
+        <div class="history-head">
+          <div>
+            <strong>第 {{ row.version }} 版</strong>
+            <el-tag v-if="row.version === published" size="small" type="success" style="margin-left:8px">当前线上</el-tag>
+          </div>
+          <small>{{ formatHistoryTime(row.created_at) }} · {{ row.nick_name || '管理员' }}</small>
+        </div>
+        <div class="history-actions-summary">
+          <span v-for="act in (row.actions || [])" :key="act.actionCode" class="ready-pill is-ok">{{ act.name }}</span>
+          <span v-if="!row.actions?.length" class="ready-pill is-miss">清空互动</span>
+        </div>
+        <div v-if="editable" class="history-foot">
+          <el-button size="small" type="primary" plain :disabled="busy || dirty || conflict || !!recovery" @click="restoreHistory(row)">恢复为新草稿</el-button>
+        </div>
+      </article>
+    </div>
+  </el-drawer>
   <el-dialog v-model="previewOpen" :title="previewTitle" destroy-on-close @closed="closeClip">
     <video v-if="previewOpen" :src="previewUrl" :muted="previewMuted" controls autoplay playsinline class="single" @canplay="frameQueue.resume()" @error="frameQueue.resume()"/>
   </el-dialog>
@@ -130,12 +291,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { api } from '@/api/operations'
+import { api, downloadAsset } from '@/api/operations'
 import { canBrand, brandDetail } from '@/api/brand-ip'
 import useUserStore from '@/store/modules/user'
 import { createNestPlayer } from './player'
 import { frames } from './frames'
 import FrameThumbnail from './FrameThumbnail.vue'
+import BrandImage from '../components/BrandImage.vue'
 import NestConfigNav from './NestConfigNav.vue'
 import { createFrameQueue } from './frameQueue'
 import './player.css'
@@ -161,10 +323,17 @@ const nestErrors = {
   NEST_FRAME_DIMENSIONS_INVALID: '首尾帧图片尺寸须与该视频一致。',
   NEST_ACTION_NAME_INVALID: '动作名称应唯一，且为 1 至 20 个字。',
   NEST_DRAFT_EMPTY: '请先配置并保存互动草稿。',
+  NEST_TRIGGER_INVALID: '触发场景绑定配置不合法或重复，请检查后重试。',
+  NEST_HISTORY_NOT_FOUND: '未找到对应的互动历史版本。',
   OSS_UPLOAD_NOT_CONFIGURED: 'OSS 上传服务尚未配置。'
 }
+const triggerDefs = [
+  { key: 'feed', label: '喂食成功播放', defaultCode: 'eat', defaultLabel: '吃饭' },
+  { key: 'water', label: '喂水成功播放', defaultCode: 'drink', defaultLabel: '喝水' },
+  { key: 'foot_tap', label: '点击小鸟脚部', defaultCode: 'angry', defaultLabel: '生气' }
+]
 const reason = e => nestErrors[e.code] || e.message + (e.code ? '（' + e.code + '）' : '')
-const blank = (actionCode, name, group) => ({ actionCode, name, group, enabled: false, sound: true, videoId: null, firstFrameId: null, lastFrameId: null })
+const blank = (actionCode, name, group) => ({ actionCode, name, group, enabled: false, sound: true, videoId: null, firstFrameId: null, lastFrameId: null, triggers: [] })
 
 // Route content-addressed OSS paths through the same-origin proxy / backend to avoid exposing cookies or CORS failures.
 function mediaPath(url) {
@@ -193,6 +362,132 @@ const publishing = ref(false)
 const conflict = ref(false)
 const recovery = ref(null)
 const onlyIncomplete = ref(false)
+const expandedCodes = ref(new Set())
+const sleepBaseChanged = ref(false)
+const videoSpecs = ref({})
+
+function isExpanded(code) { return expandedCodes.value.has(code) }
+function toggleExpand(code) {
+  const next = new Set(expandedCodes.value)
+  if (next.has(code)) next.delete(code)
+  else next.add(code)
+  expandedCodes.value = next
+}
+function ensureExpanded(code) {
+  if (!expandedCodes.value.has(code)) {
+    const next = new Set(expandedCodes.value)
+    next.add(code)
+    expandedCodes.value = next
+  }
+}
+
+const baseFrameA = computed(() => actions.value.find(a => a.actionCode === 'awake_idle'))
+const baseFrameB = computed(() => actions.value.find(a => a.actionCode === 'fall_asleep'))
+const triggerActionOptions = computed(() => actions.value.filter(a => a.videoId && !['awake_idle', 'fall_asleep', 'sleep_idle', 'wake_up'].includes(a.actionCode)))
+
+function triggerTarget(key) {
+  const bound = actions.value.find(a => Array.isArray(a.triggers) && a.triggers.includes(key))
+  return bound ? bound.actionCode : ''
+}
+
+function setTrigger(key, actionCode) {
+  for (const a of actions.value) {
+    if (Array.isArray(a.triggers) && a.triggers.includes(key)) {
+      a.triggers = a.triggers.filter(t => t !== key)
+    }
+  }
+  if (actionCode) {
+    const target = actions.value.find(a => a.actionCode === actionCode)
+    if (target) {
+      target.triggers = Array.isArray(target.triggers) ? [...target.triggers, key] : [key]
+    }
+  }
+  changed()
+}
+
+function videoUsageCount(videoId) {
+  return actions.value.filter(a => a.videoId === videoId).length
+}
+
+function formatHistoryTime(value) {
+  if (!value) return '—'
+  if (/Z$|[+-]\d\d:\d\d$/.test(value)) {
+    return new Date(value).toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).slice(0, 16)
+  }
+  return String(value).replace('T', ' ').slice(0, 16)
+}
+
+async function openHistory() {
+  historyOpen.value = true
+  historyLoading.value = true
+  try {
+    historyRows.value = await api(endpoint + '/history')
+  } catch (e) {
+    ElMessage.error('读取互动历史失败：' + reason(e))
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+async function restoreHistory(row) {
+  if (!await confirm(`确定将第 ${row.version} 版互动配置恢复为新草稿？当前线上版本不受影响，恢复后可先试玩再决定是否发布。`)) return
+  processing.value = true
+  error.value = ''
+  try {
+    const res = await api(endpoint + '/restore', {
+      method: 'POST',
+      body: { expectedVersion: version.value, historyId: row.id }
+    })
+    actions.value = arrange(res.actions)
+    version.value = res.version
+    published.value = res.publishedVersion
+    dirty.value = false
+    historyOpen.value = false
+    status.value = `已从第 ${row.version} 版恢复为草稿第 ${res.version} 版`
+    ElMessage.success('已恢复为新草稿，请试玩确认后再发布')
+    await nextTick()
+    refreshPlayer()
+  } catch (e) {
+    if (e.code === 'NEST_VERSION_CONFLICT') conflict.value = true
+    error.value = '恢复草稿失败。' + reason(e)
+  } finally {
+    processing.value = false
+  }
+}
+
+async function downloadTurnaround() {
+  if (!bird.value?.turnaroundAssetId) return
+  try {
+    await downloadAsset(bird.value.turnaroundAssetId, (bird.value.name || '小鸟IP') + '-三视图')
+  } catch (e) {
+    ElMessage.error(e.message || '下载三视图失败')
+  }
+}
+
+function checkVideoSpec(size, duration, fileSizeBytes) {
+  const w = size?.width || 0
+  const h = size?.height || 0
+  const sec = Number(duration) || 0
+  const mb = (fileSizeBytes / (1024 * 1024)).toFixed(1)
+  const warnings = []
+  if (w !== 720 || h !== 1280) {
+    warnings.push(`当前分辨率 ${w}×${h}，SOP 标准为 720×1280`)
+  }
+  if (w > 0 && h > 0 && Math.abs(w / h - 9 / 16) > 0.025) {
+    warnings.push('画面比例非 9:16 竖屏')
+  }
+  if (sec < 4.5 || sec > 5.6) {
+    warnings.push(`当前时长 ${sec.toFixed(1)} 秒，SOP 标准为 5 秒`)
+  }
+  return {
+    width: w,
+    height: h,
+    duration: sec,
+    mb,
+    summary: `${w}×${h} · ${sec.toFixed(1)}s · ${mb}MB`,
+    warnings
+  }
+}
 
 const busy = computed(() => processing.value || publishing.value || saving.value)
 const fileInput = ref()
@@ -203,6 +498,9 @@ const previewTitle = ref('')
 const previewMuted = ref(false)
 const libraryOpen = ref(false)
 const compareOpen = ref(false)
+const historyOpen = ref(false)
+const historyLoading = ref(false)
+const historyRows = ref([])
 const frameQueue = createFrameQueue()
 let player, timer, inFlight, mediaTarget, revision = 0, gone = false
 const backupKey = 'nest-server-draft-v1:' + import.meta.env.VITE_APP_BASE_API + ':' + user.id + ':' + birdId
@@ -242,7 +540,10 @@ function filteredGroupActions(groupId) {
   return actions.value.filter(item => item.group === groupId && (!onlyIncomplete.value || !isComplete(item)))
 }
 
-const persisted = () => actions.value.map(({ actionCode, name, group, enabled, sound, videoId, firstFrameId, lastFrameId }) => ({ actionCode, name, group, enabled, sound, videoId, firstFrameId, lastFrameId }))
+const persisted = () => actions.value.map(({ actionCode, name, group, enabled, sound, videoId, firstFrameId, lastFrameId, triggers }) => ({
+  actionCode, name, group, enabled, sound, videoId, firstFrameId, lastFrameId,
+  ...(Array.isArray(triggers) && triggers.length ? { triggers } : {})
+}))
 
 function backup() {
   try { sessionStorage.setItem(backupKey, JSON.stringify({ version: version.value, actions: actions.value })) }
@@ -253,6 +554,11 @@ function refreshPlayer() {
   player?.destroy()
   if (!monitor.value || gone) return
   const rows = actions.value
+  const triggerSlots = {}
+  for (const def of triggerDefs) {
+    const idx = rows.findIndex(a => Array.isArray(a.triggers) && a.triggers.includes(def.key))
+    if (idx >= 0) triggerSlots[def.key] = idx
+  }
   player = createNestPlayer(monitor.value, {
     birdId,
     title: bird.value.name,
@@ -260,7 +566,8 @@ function refreshPlayer() {
     resolveClip: (id, code) => id === birdId && mediaPath(rows.find(a => a.actionCode === code && a.enabled)?.videoUrl) || null,
     resolvePoster: (id, code) => id === birdId && mediaPath(rows.find(a => a.actionCode === code && a.enabled)?.firstFrameUrl) || null,
     soundEnabled: rows.map(a => a.sound),
-    extraActions: rows.slice(7).map((a, i) => ({ slot: i + 7, label: a.name, group: a.group }))
+    extraActions: rows.slice(7).map((a, i) => ({ slot: i + 7, label: a.name, group: a.group })),
+    triggerSlots
   })
 }
 
@@ -385,6 +692,9 @@ function changes(previous, draft) {
     if (old.videoId!==next.videoId) edits.push('更换视频')
     if (old.firstFrameId!==next.firstFrameId) edits.push('更换首帧')
     if (old.lastFrameId!==next.lastFrameId) edits.push('更换尾帧')
+    const oldTrig = [...(old.triggers || [])].sort().join(',')
+    const nextTrig = [...(next.triggers || [])].sort().join(',')
+    if (oldTrig !== nextTrig) edits.push('调整触发绑定')
     if (edits.length) lines.push(next.name+' · '+edits.join('、'))
   }
   return lines
@@ -450,7 +760,9 @@ async function askName(label, initial = '') {
 async function newAction(group) {
   const name = await askName('新增动作')
   if (name) {
-    actions.value.push(blank(group + '-' + crypto.randomUUID().replaceAll('-', ''), name, group))
+    const code = group + '-' + crypto.randomUUID().replaceAll('-', '')
+    actions.value.push(blank(code, name, group))
+    ensureExpanded(code)
     changed()
   }
 }
@@ -470,8 +782,13 @@ async function remove(a) {
 function openLibrary(a) { mediaTarget = { a, key: 'video' }; libraryOpen.value = true }
 function useExisting(selected) {
   const a = mediaTarget.a
+  const prevLastId = a.lastFrameId
   for (const k of ['videoId', 'videoUrl', 'videoCode', 'firstFrameId', 'firstFrameUrl', 'lastFrameId', 'lastFrameUrl']) a[k] = selected[k]
   libraryOpen.value = false
+  if (a.actionCode === 'fall_asleep' && prevLastId && prevLastId !== a.lastFrameId) {
+    sleepBaseChanged.value = true
+  }
+  ensureExpanded(a.actionCode)
   changed()
 }
 
@@ -499,12 +816,32 @@ async function fromFile(e) {
   try {
     if (file.size === 0 || file.size > 50 * 1024 * 1024) throw Error('文件应为 50 MiB 以内的非空素材')
     if (key === 'video') {
-      status.value = '正在提取视频首尾帧并上传素材…'
+      status.value = '正在校验视频规格并提取首尾帧…'
       const pair = await frames.extractPair(url)
+      const spec = checkVideoSpec(pair.size, pair.duration, file.size)
+      if (spec.warnings.length) {
+        try {
+          await ElMessageBox.confirm(
+            `检测到该视频与 SOP 标准（720×1280、9:16、5 秒）存在差异：\n• ${spec.warnings.join('\n• ')}\n\n是否仍继续上传绑定？`,
+            '视频规格提醒',
+            { type: 'warning', confirmButtonText: '仍继续上传', cancelButtonText: '取消并重新导出', customClass: 'nest-review' }
+          )
+        } catch {
+          status.value = '已取消上传'
+          return
+        }
+      }
+      status.value = '正在上传视频与首尾帧…'
+      const prevLastId = a.lastFrameId
       const video = await upload(file, file.name)
       const first = await upload(pair.first, 'first.png')
       const last = await upload(pair.last, 'last.png')
       Object.assign(a, { videoId: video.id, videoUrl: video.url, videoCode: 'vid_' + video.sha256, firstFrameId: first.id, firstFrameUrl: first.url, lastFrameId: last.id, lastFrameUrl: last.url })
+      videoSpecs.value = { ...videoSpecs.value, [a.actionCode]: spec }
+      if (a.actionCode === 'fall_asleep' && prevLastId && prevLastId !== last.id) {
+        sleepBaseChanged.value = true
+      }
+      ensureExpanded(a.actionCode)
     } else {
       status.value = '正在上传图片…'
       if (a.videoUrl) {
@@ -554,15 +891,17 @@ async function download(a, e) {
   } catch { error.value = '图片下载失败，请核对当前测试素材地址' }
 }
 
-function warn(e) { if (dirty.value || busy.value) { e.preventDefault(); e.returnValue = '' } }
-onMounted(() => { window.addEventListener('beforeunload', warn); load() })
-onBeforeRouteUpdate((to, from) => to.params.id === from.params.id)
-onBeforeRouteLeave(async () => {
+async function canLeave() {
   if (processing.value || publishing.value) return false
   clearTimeout(timer)
   try { await save() } catch {}
   return !dirty.value || confirm('草稿尚未同步，保留本机备份并离开？')
-})
+}
+
+function warn(e) { if (dirty.value || busy.value) { e.preventDefault(); e.returnValue = '' } }
+onMounted(() => { window.addEventListener('beforeunload', warn); load() })
+onBeforeRouteUpdate((to, from) => to.params.id === from.params.id || canLeave())
+onBeforeRouteLeave(canLeave)
 onBeforeUnmount(() => { frameQueue.destroy(); gone = true; clearTimeout(timer); window.removeEventListener('beforeunload', warn); player?.destroy() })
 </script>
 
@@ -578,6 +917,55 @@ onBeforeUnmount(() => { frameQueue.destroy(); gone = true; clearTimeout(timer); 
 .recovery-bar span{margin-right:0;color:#874d00;font-weight:500}
 .blocker-alert{margin-bottom:14px}
 .blocker-list{margin:4px 0 0;padding-left:18px;font-size:13px;line-height:1.7}
+.ref-assets{background:#fff;border:1px solid #dce3df;border-radius:12px;padding:14px 16px;margin-bottom:16px}
+.ref-assets-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.ref-assets-head h3{margin:0;font-size:15px;color:#263b30}
+.ref-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.ref-card{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid #e4ebe7;border-radius:8px;background:#f8faf9}
+.ref-thumb{flex:none}
+.ref-thumb :deep(img),.ref-thumb :deep(.brand-image),.ref-empty{width:46px;height:62px;object-fit:cover;border-radius:6px}
+.ref-empty{display:grid;place-items:center;background:#e5ece8;color:#637269;font-size:11px}
+.ref-info{min-width:0;display:flex;flex-direction:column;gap:2px}
+.ref-info strong{font-size:13px;color:#263b30}
+.ref-info small{font-size:12px;color:#637269}
+.ref-info .el-button{align-self:flex-start;padding:0;margin-top:2px}
+.ref-link{font-size:12px;color:var(--el-color-primary);text-decoration:none;margin-top:2px}
+.ref-link:hover{text-decoration:underline}
+.ref-hint{color:#8a978f!important}
+.action-card{border-top:1px solid #e3e8e5;padding:12px 0}
+.action-card.is-expanded{background:#fbfdfb;margin:0 -15px;padding:14px 15px;border-radius:8px}
+.compact-row{cursor:pointer;gap:12px}
+.compact-thumb{flex:none;cursor:pointer}
+.compact-thumb :deep(img),.compact-thumb .empty{width:38px;height:52px;object-fit:cover;border-radius:5px}
+.compact-main{flex:1;min-width:0}
+.compact-right{display:flex;align-items:center;gap:10px;flex:none}
+.action-detail{margin-top:12px;padding-top:10px;border-top:1px dashed #dce3df}
+.spec-pill{font-size:11px;padding:1px 6px;border-radius:4px;font-family:monospace}
+.spec-pill.is-ok{background:#edf7f0;color:#1e7e45}
+.spec-pill.is-warn{background:#fff4e5;color:#b45309}
+.spec-warning-bar{margin:8px 0;padding:8px 10px;background:#fff7e6;border:1px solid #ffd591;border-radius:6px;font-size:12px;color:#874d00}
+.frame-empty-hint{font-size:11px;color:#8a978f}
+.advanced-ops{margin-top:10px;padding:8px 10px;background:#f7f9f8;border:1px solid #e5ebe8;border-radius:6px}
+.advanced-body{margin-top:8px;display:flex;flex-direction:column;gap:8px}
+.advanced-actions{display:flex;flex-wrap:wrap;gap:6px}
+.advanced-actions .el-button{margin-left:0}
+.advanced-meta{display:flex;flex-direction:column;gap:2px}
+.trigger-box{background:#fff;border:1px solid #dce3df;border-radius:12px;padding:14px 16px;margin-bottom:16px}
+.trigger-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.trigger-item{display:flex;flex-direction:column;gap:6px}
+.trigger-item label{font-size:12px;font-weight:600;color:#263b30}
+.video-lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;max-height:58vh;overflow:auto}
+.video-lib-card{display:flex;gap:10px;padding:10px;border:1px solid #dce3df;border-radius:8px;background:#fafbfa;align-items:center}
+.video-lib-thumb{flex:none;cursor:pointer}
+.video-lib-thumb :deep(img),.video-lib-thumb .empty{width:46px;height:64px;object-fit:cover;border-radius:5px}
+.video-lib-info{min-width:0;display:flex;flex-direction:column;gap:4px}
+.video-lib-info strong{font-size:13px;color:#263b30;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.video-lib-actions{display:flex;align-items:center;gap:8px}
+.history-list{display:flex;flex-direction:column;gap:12px}
+.history-card{border:1px solid #dce3df;border-radius:10px;padding:12px 14px;background:#fafbfa;display:flex;flex-direction:column;gap:8px}
+.history-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.history-actions-summary{display:flex;flex-wrap:wrap;gap:6px}
+.history-foot{display:flex;justify-content:flex-end}
 .action-title-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .awake-badge{font-size:11px;padding:2px 8px;border-radius:999px;background:#e6f4ea;color:#1e6f43;font-weight:500}
 .sleep-badge{font-size:11px;padding:2px 8px;border-radius:999px;background:#eef6ff;color:#2f6fd6;font-weight:500}

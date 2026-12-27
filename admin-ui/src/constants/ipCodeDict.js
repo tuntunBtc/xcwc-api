@@ -59,7 +59,7 @@ export function getCityCodePrefix(cityName) {
   return CITY_CODE_MAP[normalizeCityName(cityName)] || ''
 }
 
-// 从商品管理接口实时读取全部 IP 编码（以商品管理为准），无权限或失败时回退基准快照
+// 从字典管理（bird_ip_code / bird_city_code）与商品管理接口实时读取并合并，失败时回退基准快照
 export async function fetchShopIpCodeDict() {
   const byCode = new Map()
   const upsert = (code, name, city) => {
@@ -71,6 +71,24 @@ export async function fetchShopIpCodeDict() {
       name: prev?.name || String(name || '').trim(),
       city: prev?.city || normalizeCityName(city)
     })
+  }
+
+  // 优先读取「字典管理」中的 bird_ip_code 与 bird_city_code
+  try {
+    const [ipRes, cityRes] = await Promise.all([
+      api('/system/dict/data/type/bird_ip_code').catch(() => null),
+      api('/system/dict/data/type/bird_city_code').catch(() => null)
+    ])
+    for (const row of cityRes?.data || []) {
+      if (row.dictLabel && row.dictValue) {
+        CITY_CODE_MAP[normalizeCityName(row.dictLabel)] = String(row.dictValue).trim().toUpperCase()
+      }
+    }
+    for (const row of ipRes?.data || []) {
+      if (row.dictValue) upsert(row.dictValue, row.dictLabel || '', row.remark || '')
+    }
+  } catch {
+    // 忽略字典读取失败，继续合并商品管理与基准快照
   }
 
   try {

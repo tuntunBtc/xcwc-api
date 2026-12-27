@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class NestInteractionService {
     private static final Set<String> COMPANION = Set.of("awake_idle","fall_asleep","sleep_idle","wake_up");
     private static final List<String> SLEEP_COMBO = List.of("fall_asleep","sleep_idle","wake_up");
+    private static final Set<String> TRIGGERS = Set.of("feed","water","foot_tap");
     private final JdbcTemplate db;
     private final ContentService content;
     private final AdminAccess access;
@@ -88,9 +89,48 @@ public class NestInteractionService {
         if(previous.version()==0)throw invalid("NEST_DRAFT_EMPTY");
         if(previous.published()==previous.version())return draftView(id,previous);
         var live=normalize(previous.draft(),true);
-        db.update("UPDATE nest_interaction_workspace SET published_version=?,published_json=? WHERE character_id=?",previous.version(),content.encode(live),id);
+        String liveJson=content.encode(live);
+        db.update("UPDATE nest_interaction_workspace SET published_version=?,published_json=? WHERE character_id=?",previous.version(),liveJson,id);
+        db.update("INSERT INTO nest_interaction_history(character_id,version,actions_json,actor_id) VALUES(?,?,?,?)",id,previous.version(),liveJson,actor.id());
         content.audit(actor,"NEST_PUBLISH",id);
         return new View(id,previous.version(),previous.version(),stripRetired(previous.draft()));
+    }
+
+    public List<Map<String,Object>> history(String id) {
+        access.require("brand:read");
+        requireRole(id,false);
+        var rows=db.queryForList(
+            "SELECT h.id,h.version,h.actions_json,h.created_at,u.nick_name FROM nest_interaction_history h LEFT JOIN sys_user u ON u.user_id=h.actor_id WHERE h.character_id=? ORDER BY h.id DESC LIMIT 30",
+            id);
+        var result=new ArrayList<Map<String,Object>>(rows.size());
+        for(var row:ContentService.apiRows(rows)){
+            var item=new LinkedHashMap<String,Object>();
+            item.put("id",row.get("id"));
+            item.put("version",row.get("version"));
+            item.put("created_at",row.get("created_at"));
+            item.put("nick_name",row.get("nick_name"));
+            Object raw=row.get("actions_json");
+            item.put("actions",raw==null?content.parse("[]"):stripRetired(content.parse(String.valueOf(raw))));
+            result.add(item);
+        }
+        return result;
+    }
+
+    @Transactional public View restoreToDraft(String id,Long expected,Long historyId) {
+        var actor=access.require("brand:edit");
+        requireWritable(id);
+        var previous=snapshot(id,true);
+        checkVersion(expected,previous.version());
+        if(historyId==null)throw invalid("NEST_HISTORY_NOT_FOUND");
+        var rows=db.query("SELECT actions_json FROM nest_interaction_history WHERE id=? AND character_id=?",
+            (rs,n)->rs.getString(1),historyId,id);
+        if(rows.isEmpty())throw ContentService.failure(HttpStatus.NOT_FOUND,"NEST_HISTORY_NOT_FOUND");
+        ArrayNode normalized=normalize(content.parse(rows.getFirst()),false);
+        long next=previous.version()+1;
+        if(previous.version()==0)db.update("INSERT INTO nest_interaction_workspace(character_id,draft_version,draft_json) VALUES(?,?,?)",id,next,content.encode(normalized));
+        else db.update("UPDATE nest_interaction_workspace SET draft_version=?,draft_json=? WHERE character_id=?",next,content.encode(normalized),id);
+        content.audit(actor,"NEST_DRAFT_RESTORE",id);
+        return new View(id,next,previous.published(),normalized);
     }
     public View live(String id) {
         var s=snapshot(id,false);
@@ -144,7 +184,7 @@ public class NestInteractionService {
     private ArrayNode normalize(JsonNode source,boolean publishing) {
         if(source==null||!source.isArray()||source.size()>128)throw invalid("NEST_ACTIONS_INVALID");
         var result=(ArrayNode)content.parse("[]");
-        Set<String> names=new HashSet<>(),codes=new HashSet<>();
+        Set<String> names=new HashSet<>(),codes=new HashSet<>(),claimedTriggers=new HashSet<>();
         Map<String,Asset> assets=new HashMap<>();
         for(var row:source){
             String code=row.path("actionCode").asText(""),group=row.path("group").asText("");
@@ -161,6 +201,18 @@ public class NestInteractionService {
             Asset video=attach(row,out,"video",true,assets),first=attach(row,out,"firstFrame",false,assets),last=attach(row,out,"lastFrame",false,assets);
             for(Asset frame:Arrays.asList(first,last))if(video!=null&&frame!=null&&(video.width()!=frame.width()||video.height()!=frame.height()))throw invalid("NEST_FRAME_DIMENSIONS_INVALID");
             out.put("videoCode",video==null?null:"vid_"+video.sha());
+            var triggersNode=row.get("triggers");
+            if(triggersNode!=null && !triggersNode.isNull()){
+                if(!triggersNode.isArray())throw invalid("NEST_TRIGGER_INVALID");
+                ArrayNode cleanTriggers=(ArrayNode)content.parse("[]");
+                Set<String> seenOnRow=new HashSet<>();
+                for(var t:triggersNode){
+                    String key=t.isTextual()?t.asText():"";
+                    if(!TRIGGERS.contains(key)||!seenOnRow.add(key)||!claimedTriggers.add(key))throw invalid("NEST_TRIGGER_INVALID");
+                    cleanTriggers.add(key);
+                }
+                if(!cleanTriggers.isEmpty())out.set("triggers",cleanTriggers);
+            }
             if(publishing && enabled && (video==null||first==null||last==null))throw invalid("NEST_ACTIVE_MEDIA_INCOMPLETE");
             if(!publishing || enabled)result.add(out);
         }

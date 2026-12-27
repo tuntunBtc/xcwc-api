@@ -44,6 +44,10 @@ public class AdminController {
                 Map.of("path","users","name","AdoptionUsers","component","operations/adoptionUsers","meta",Map.of("title","用户管理","icon","user")),
                 Map.of("path","birds","name","AdoptionBirds","component","operations/adoptionBirds","meta",Map.of("title","领养码管理","icon","guide")))));
         }
+        if (identity.has("system:dict:list")) {
+            routes.add(Map.of("path","/system","component","Layout","redirect","/system/dict","name","SystemDict","children",List.of(
+                Map.of("path","dict","name","Dict","component","system/dict/index","meta",Map.of("title","字典管理","icon","dict")))));
+        }
         routes.add(legacy);
         return Map.of("code",200,"data",routes);
     }

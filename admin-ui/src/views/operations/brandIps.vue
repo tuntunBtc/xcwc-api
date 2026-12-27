@@ -25,18 +25,54 @@
     <NestConfigNav :bird-name="selected?.name" :asset-id="selected && avatar(selected)" :subtitle="[selected?.city,selected?.code].filter(Boolean).join(' · ')"/>
     <template v-if="selected && !selected.deleted">
       <BrandOverview v-if="!room" :row="selected" :locked="busy||!!pending||loading"
-        @edit="edit(selected)" @go="openIpPage(selected,$event)" @more="more(selected,$event)" @toggle="toggleStatus(selected)"/>
-      <section v-else>
-        <h2>正式空窝背景</h2>
-        <p>小鸟外出时显示。未指定时使用公共背景。有鸟的默认画面来自清醒待机首帧，候选背景仅供开发版试用。</p>
-        <div class="room-images">
-          <div><h4>正式版</h4><BrandImage v-if="selected.official?.backgroundAssetId" :asset-id="selected.official.backgroundAssetId"/>
-            <span v-else>{{selected.status==='new'?'尚未发布':'公共背景'}}</span></div>
-          <div><h4>资料草稿</h4><BrandImage v-if="selected.backgroundAssetId" :asset-id="selected.backgroundAssetId"/><span v-else>公共背景</span></div>
+        @edit="edit(selected)" @go="openIpPage(selected,$event)" @more="more(selected,$event)" @toggle="toggleStatus(selected)" @updated="load"/>
+      <section v-else class="bg-scenes">
+        <h2>背景管理（按使用场景区分）</h2>
+        <p>小鸟在不同状态使用不同背景来源。请根据目标场景选择对应入口，避免改错位置。</p>
+        <div class="scene-grid">
+          <article class="scene-card">
+            <div class="scene-head">
+              <h3>小鸟在家（默认小窝）</h3>
+              <el-tag size="small" type="success">来自互动视频</el-tag>
+            </div>
+            <p class="scene-desc">房间背景已包含在互动视频画面中（默认静帧取自「清醒待机」首帧）。仅修改空窝背景<strong>不会</strong>改变小鸟在家的房间画面。</p>
+            <el-button type="primary" plain @click="openIpPage(selected,'NestInteractions')">前往小窝互动配置</el-button>
+          </article>
+
+          <article class="scene-card is-highlight">
+            <div class="scene-head">
+              <h3>小鸟外出（正式空窝背景）</h3>
+              <el-tag size="small" :type="selected.dirty?'warning':'info'">{{ selected.dirty?'资料待发布':'已同步' }}</el-tag>
+            </div>
+            <p class="scene-desc">小鸟外出旅行或寄来礼物时展示。未指定时使用公共默认背景。保存写入资料草稿，发布资料后对正式线上用户生效。</p>
+            <div class="room-images">
+              <div>
+                <h4>正式版</h4>
+                <BrandImage v-if="selected.official?.backgroundAssetId" :asset-id="selected.official.backgroundAssetId"/>
+                <span v-else class="room-empty">{{selected.status==='new'?'尚未发布':'公共背景'}}</span>
+              </div>
+              <div>
+                <h4>资料草稿</h4>
+                <BrandImage v-if="selected.backgroundAssetId" :asset-id="selected.backgroundAssetId"/>
+                <span v-else class="room-empty">公共背景</span>
+              </div>
+            </div>
+            <div class="scene-actions">
+              <el-button v-if="canBrand('edit')" @click="edit(selected)">更换空窝背景</el-button>
+              <el-button v-if="selected.backgroundAssetId" link type="primary" @click="downloadBg(selected)">下载草稿原图</el-button>
+              <el-button v-if="canBrand('publish') && selected.dirty" type="primary" :disabled="busy||!!pending" @click="more(selected,'publish')">发布资料</el-button>
+            </div>
+          </article>
+
+          <article class="scene-card">
+            <div class="scene-head">
+              <h3>开发版试用（候选背景）</h3>
+              <el-tag size="small" type="info">仅开发版生效</el-tag>
+            </div>
+            <p class="scene-desc">用于在开发版小程序内按顺序切换试用多套候选背景，不影响正式线上用户，也不改变正式空窝背景。</p>
+            <el-button plain @click="openIpPage(selected,'NestBackgrounds')">管理候选背景</el-button>
+          </article>
         </div>
-        <p>保存写入资料草稿。发布前请核对整份资料的改动。</p>
-        <el-button v-if="canBrand('edit')" @click="edit(selected)">更换空窝背景</el-button>
-        <el-button v-if="canBrand('publish') && selected.dirty" type="primary" :disabled="busy||!!pending" @click="more(selected,'publish')">发布资料</el-button>
       </section>
     </template>
     <el-alert v-else-if="selected" title="该 IP 已移入已删除列表。请先恢复。" type="warning" :closable="false"/>
@@ -91,7 +127,10 @@
           <div>
             <span v-if="row.deleted">{{ row.name }}</span>
             <el-button v-else link type="primary" class="name-link" @click="openIpPage(row,'BrandOverview')">{{ row.name }}</el-button>
-            <small>{{ row.city || '待填城市' }} · {{ row.code }}</small>
+            <small class="code-line">
+              <span>{{ row.city || '待填城市' }} · {{ row.code }}</span>
+              <button v-if="row.code" type="button" class="copy-code-btn" @click.stop="copy(row.code,'IP 编码')">复制</button>
+            </small>
             <small v-if="row.official && row.official.name!==row.name">正式名称 · {{ row.official.name }}</small>
           </div>
         </div>
@@ -160,7 +199,7 @@
   </div>
 
   </template>
-  <el-dialog v-model="editOpen" :title="room?'更换空窝背景':form.id?'编辑 IP 资料':'新增 IP'" width="min(660px,95vw)" :close-on-click-modal="false" :before-close="closeEdit" destroy-on-close>
+  <el-dialog v-model="editOpen" append-to-body :title="room?'更换空窝背景':form.id?'编辑 IP 资料':'新增 IP'" width="min(660px,95vw)" :close-on-click-modal="false" :before-close="closeEdit" destroy-on-close>
     <el-form label-position="top" @submit.prevent="save(false)">
       <template v-if="!room">
       <el-form-item v-if="form.id" label="IP ID">
@@ -218,19 +257,19 @@
       </el-form-item>
 
       <el-form-item label="IP 头像（小程序封面 / 默认图）">
-        <BrandAssetPicker v-model="form.avatarAssetId" @update:model-value="form.avatarEnabled=!!$event" avatar :disabled="saving"/>
+        <BrandAssetPicker v-model="form.avatarAssetId" :ip-name="form.name" :ip-asset-ids="formAssetIds" @update:model-value="form.avatarEnabled=!!$event" avatar :disabled="saving"/>
         <el-checkbox v-if="form.avatarAssetId && form.id" v-model="form.avatarEnabled">启用为正常头像</el-checkbox>
         <small>小程序选鸟列表使用这张图。发布前须上传并启用。</small>
       </el-form-item>
 
       <el-form-item label="角色三视图（AI 涂鸦合照参考图）">
-        <BrandAssetPicker v-model="form.turnaroundAssetId" turnaround :disabled="saving"/>
+        <BrandAssetPicker v-model="form.turnaroundAssetId" :ip-name="form.name" :ip-asset-ids="formAssetIds" turnaround :disabled="saving"/>
         <small>发布更新后，小程序「AI 涂鸦合照」将优先使用此三视图作为角色参考图。</small>
       </el-form-item>
 
       </template>
       <el-form-item label="正式空窝背景（选填）">
-        <BrandAssetPicker v-model="form.backgroundAssetId" background :disabled="saving"/>
+        <BrandAssetPicker v-model="form.backgroundAssetId" :ip-name="form.name" :ip-asset-ids="formAssetIds" background :disabled="saving"/>
         <small>发布更新后，小程序小鸟外出旅行或寄来礼物时将展示此空窝卧室背景图。</small>
       </el-form-item>
 
@@ -283,7 +322,7 @@
 
 <script setup>
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { api, id } from '@/api/operations'
+import { api, id, downloadAsset } from '@/api/operations'
 import NestConfigNav from './nest/NestConfigNav.vue'
 import BrandOverview from './components/BrandOverview.vue'
 import { avatar, missing, adoptionLabel, profileLabel, nestDirty, nestLabel, confirmProfile } from './brandWorkflow'
@@ -352,6 +391,12 @@ const saveMode = ref('draft')
 const form = ref({})
 const formError = ref('')
 let formOriginal = ''
+const formAssetIds = computed(() => [
+  form.value.avatarAssetId,
+  form.value.turnaroundAssetId,
+  form.value.backgroundAssetId,
+  ...(Array.isArray(form.value.expressions) ? form.value.expressions.map(e => e.assetId) : [])
+].filter(Boolean))
 
 const shopIpCodeDict = ref([])
 const cityCodePrefix = computed(() => getCityCodePrefix(form.value.city))
@@ -457,6 +502,14 @@ function reset() {
 function clearBrandFilter() {
   filters.brandIpId = ''
   search()
+}
+
+async function downloadBg(row) {
+  try {
+    await downloadAsset(row.backgroundAssetId, (row.name || '小鸟IP') + '-空窝背景')
+  } catch (e) {
+    ElMessage.error(e.message || '原图下载失败')
+  }
 }
 
 async function copy(value, label = 'IP ID') {
@@ -824,9 +877,22 @@ small{display:block;color:#909399;line-height:1.7}
 .warn{color:#a45306}
 .workspace{min-height:270px}
 .workspace p{color:#5c6d81;line-height:1.7}
-.room-images{gap:60px;align-items:flex-start;margin-bottom:26px}
-.room-images :deep(.brand-image){width:135px;height:190px}
-.room-images :deep(.brand-image img){max-height:182px}
+.code-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.copy-code-btn{border:0;background:none;color:var(--el-color-primary);cursor:pointer;padding:0;font-size:12px}
+.copy-code-btn:hover{text-decoration:underline}
+.bg-scenes h2{font-size:20px;color:#253650;margin:0 0 6px}
+.scene-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px;margin-top:16px}
+.scene-card{border:1px solid #dee6ef;border-radius:10px;padding:18px;background:#fafcff;display:flex;flex-direction:column;gap:12px}
+.scene-card.is-highlight{background:#fff;border-color:#bfd6f6}
+.scene-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.scene-head h3{margin:0;font-size:16px;color:#253650}
+.scene-desc{margin:0;font-size:13px;color:#5c6d81;line-height:1.6}
+.scene-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:auto}
+.room-images{gap:24px;align-items:flex-start;margin:4px 0}
+.room-images h4{margin:0 0 6px;font-size:13px;color:#5c6d81}
+.room-empty{display:grid;place-items:center;width:110px;height:150px;background:#f4f6f9;border-radius:6px;font-size:12px;color:#7b8492}
+.room-images :deep(.brand-image){width:110px;height:150px}
+.room-images :deep(.brand-image img){max-height:142px}
 @media(max-width:700px){
   .brand-page{padding:14px}
   .status-tabs :deep(.el-radio-group){display:grid;grid-template-columns:1fr 1fr;width:100%;gap:4px}

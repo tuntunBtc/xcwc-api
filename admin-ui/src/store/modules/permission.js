@@ -6,7 +6,7 @@ import ParentView from '@/components/ParentView'
 import InnerLink from '@/layout/components/InnerLink'
 
 // 匹配views里面所有的.vue文件
-const modules = import.meta.glob('./../../views/operations/*.vue')
+const modules = import.meta.glob(['./../../views/operations/*.vue', './../../views/system/dict/*.vue'])
 
 const usePermissionStore = defineStore(
   'permission',

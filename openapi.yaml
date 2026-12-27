@@ -4603,6 +4603,42 @@ paths:
         '403': {description: 缺少权限}
         '404': {description: 未启用或角色不存在}
         '409': {description: 草稿版本已改变}
+  /admin/v1/bird/brand-ips/{id}/nest-interactions/history:
+    parameters: *nestParameters
+    get:
+      operationId: listNestInteractionHistory
+      summary: 查询角色小窝互动发布历史
+      description: 需 brand:read。返回最近 30 条互动发布快照（倒序），供运营查看与恢复草稿。
+      security: [{adminBearer: []}]
+      responses:
+        '200': {description: 互动历史快照列表}
+        '401': {description: 未登录}
+        '403': {description: 缺少权限}
+        '404': {description: 角色不存在}
+  /admin/v1/bird/brand-ips/{id}/nest-interactions/restore:
+    parameters: *nestParameters
+    post:
+      operationId: restoreNestInteractionHistory
+      summary: 从历史版本恢复为新的互动草稿
+      description: 需 brand:edit。将指定历史发布快照恢复为新版本草稿，不直接影响当前线上已发布互动。
+      security: [{adminBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, historyId]
+              properties:
+                expectedVersion: {type: integer, format: int64, minimum: 0}
+                historyId: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200': *nestResponse
+        '400': {description: 参数不合法}
+        '401': {description: 未登录}
+        '403': {description: 缺少权限}
+        '404': {description: 角色或历史版本不存在}
+        '409': {description: 草稿版本已改变或 IP 已删除}
   /bird/v1/nest-interactions/{id}:
     parameters: *nestParameters
     get:

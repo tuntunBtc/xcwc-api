@@ -8,6 +8,9 @@ export const constantRoutes = [
   {path:':id',name:'NestInteractions',component:()=>import('@/views/operations/nest/Interactions.vue'),meta:{title:'小窝配置',activeMenu:'/brand-ips/list'}},
   {path:':id/backgrounds',name:'NestBackgrounds',component:()=>import('@/views/operations/nest/BackgroundCandidates.vue'),meta:{title:'候选背景',activeMenu:'/brand-ips/list'}}
  ]},
+ {path:'/system/dict-data',component:Layout,hidden:true,children:[
+  {path:'index/:dictId(\\d+)',name:'Data',component:()=>import('@/views/system/dict/data.vue'),meta:{title:'字典数据',activeMenu:'/system/dict'}}
+ ]},
  {path:'/login',component:()=>import('@/views/login.vue'),hidden:true},
  {path:'/',redirect:'/brand-ips/list',hidden:true},
  {path:'/index',redirect:'/brand-ips/list',hidden:true},

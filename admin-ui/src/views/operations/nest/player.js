@@ -2,7 +2,7 @@
   const names = ['清醒待机', '趴下入睡', '睡眠待机', '触摸唤醒', '吃饭', '喝水', '生气'];
   const instructions = ['静置 30 秒后入睡', '此时触摸，会在趴稳后唤醒', '触摸睡着的小鸟，唤醒它', '正在醒来，即将回到清醒待机', '吃完后回到清醒待机', '喝完后回到清醒待机', '生气回应结束后回到清醒待机'];
 
-  export const createNestPlayer = (container, { birdId, actionCodes, resolveClip, resolvePoster, title = '桂花鸟', soundEnabled = [], extraActions = [] }) => {
+  export const createNestPlayer = (container, { birdId, actionCodes, resolveClip, resolvePoster, title = '桂花鸟', soundEnabled = [], extraActions = [], triggerSlots = {} }) => {
     const view = document.createElement('div');
     view.className = 'nest-player';
     const icon = key => '<img src="' + hudIcons['./hud/'+key+'.png'] + '" alt="" draggable="false">';
@@ -72,7 +72,10 @@
         if (group === 'food') foodSlots.add(slot);
       }
     }
-    const extras = [[4, '喂食'], [5, '喂水'], [6, '模拟生气'], ...customNames].map(([slot, label]) => {
+    const feedSlot = Number.isInteger(triggerSlots.feed) && triggerSlots.feed >= 0 ? triggerSlots.feed : 4;
+    const waterSlot = Number.isInteger(triggerSlots.water) && triggerSlots.water >= 0 ? triggerSlots.water : 5;
+    const angrySlot = Number.isInteger(triggerSlots.foot_tap) && triggerSlots.foot_tap >= 0 ? triggerSlots.foot_tap : 6;
+    const extras = [[feedSlot, '喂食'], [waterSlot, '喂水'], [angrySlot, '模拟生气'], ...customNames].map(([slot, label], idx) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = clipUrl(slot) ? label : label + ' · 待配置';
@@ -80,7 +83,8 @@
         awakeSince = Date.now();
         show(slot);
       };
-      find(foodSlots.has(slot) ? '.np-food' : '.np-emotion').appendChild(button);
+      const isFood = idx < 2 || (idx >= 3 && foodSlots.has(slot));
+      find(isFood ? '.np-food' : '.np-emotion').appendChild(button);
       return {button, slot};
     });
 
@@ -244,9 +248,9 @@
       } else if (phase === 2) {
         awakeSince = Date.now();
         show(3);
-      } else if (phase === 0 && event && event.currentTarget === touchArea && clipUrl(6) && isFootClick(event)) {
+      } else if (phase === 0 && event && event.currentTarget === touchArea && clipUrl(angrySlot) && isFootClick(event)) {
         awakeSince = Date.now();
-        show(6);
+        show(angrySlot);
       }
     }
 

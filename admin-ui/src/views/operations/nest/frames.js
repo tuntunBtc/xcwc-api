@@ -75,12 +75,15 @@
   }
 
   const dimensions = video => ({width: video.videoWidth, height: video.videoHeight});
+  const metadata = video => ({width: video.videoWidth, height: video.videoHeight, duration: Number(video.duration) || 0});
   export const frames = {
     imageSize,
     videoSize: url => withVideo(url, dimensions),
+    videoMeta: url => withVideo(url, metadata),
     extract: (url, edge) => withVideo(url, video => capture(video, edge)),
     extractPair: url => withVideo(url, async video => ({
       size: dimensions(video),
+      duration: Number(video.duration) || 0,
       first: await capture(video, 'first'),
       last: await capture(video, 'last'),
     })),
