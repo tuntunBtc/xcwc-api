@@ -36,7 +36,9 @@ public class AdminController {
             Map.of("path","list","name","BirdActivities","component","operations/activities","meta",Map.of("title","活动管理","icon","message"))));
         var souvenirs=Map.of("path","/souvenirs","component","Layout","redirect","/souvenirs/list","name","SouvenirManagement","children",List.of(
             Map.of("path","list","name","TravelSouvenirs","component","operations/souvenirs","meta",Map.of("title","特产管理","icon","star"))));
-        var routes=new ArrayList<Object>(List.of(brand,shop,activities,souvenirs));
+        var images=Map.of("path","/images","component","Layout","redirect","/images/list","name","ImageManagement","children",List.of(
+            Map.of("path","list","name","ManagedImages","component","operations/images","meta",Map.of("title","图片管理","icon","documentation"))));
+        var routes=new ArrayList<Object>(List.of(brand,shop,activities,souvenirs,images));
         if (identity.has("adoption:read")) {
             routes.add(Map.of("path","/adoptions","component","Layout","redirect","/adoptions/users","name","AdoptionOps","meta",Map.of("title","用户与编码","icon","user"),"children",List.of(
                 Map.of("path","users","name","AdoptionUsers","component","operations/adoptionUsers","meta",Map.of("title","用户管理","icon","user")),

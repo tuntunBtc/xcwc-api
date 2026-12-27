@@ -24,9 +24,13 @@ public class RequestGuard extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
-        response.setHeader("Cache-Control", "no-store");
-        response.setHeader("X-Content-Type-Options", "nosniff");
         String route = request.getRequestURI().substring(request.getContextPath().length());
+        boolean cacheableImage = request.getMethod().equals("GET") &&
+            (route.startsWith("/bird/v1/content/assets/") || route.startsWith("/bird/v1/images/"));
+        if (!cacheableImage) {
+            response.setHeader("Cache-Control", "no-store");
+        }
+        response.setHeader("X-Content-Type-Options", "nosniff");
         boolean cloud = request.getMethod().equals("POST") && (route.startsWith("/bird/v1/me/pets/") ||
             route.startsWith("/bird/v1/me/character-diaries/"));
         boolean limited = cloud || route.endsWith("/claim") || route.endsWith("/adopt") ||

@@ -95,9 +95,17 @@
           <span v-else class="muted">未关联品牌 IP</span>
         </template>
       </el-table-column>
-      <el-table-column label="微店 Path" min-width="155">
+      <el-table-column label="微信小店 / 微店" min-width="170">
         <template #default="{row}">
-          <template v-if="row.weidianPath">
+          <template v-if="row.wxStoreProductId">
+            <el-tooltip :content="'微信小店商品 ID：' + row.wxStoreProductId" placement="top">
+              <div class="weidian-cell">
+                <el-tag size="small" type="success" effect="plain">微信小店 ✓</el-tag>
+                <span class="weidian-path-preview">{{ row.wxStoreProductId }}</span>
+              </div>
+            </el-tooltip>
+          </template>
+          <template v-else-if="row.weidianPath">
             <el-tooltip :content="row.weidianPath" placement="top">
               <div class="weidian-cell">
                 <el-tag size="small" type="success" effect="plain">微店 ✓</el-tag>
@@ -106,7 +114,7 @@
             </el-tooltip>
           </template>
           <div v-else class="weidian-empty">
-            <el-button v-if="editable" link type="primary" size="small" @click="openEditor(row.id)">+ 配置微店 Path</el-button>
+            <el-button v-if="editable" link type="primary" size="small" @click="openEditor(row.id)">+ 配置小店 ID</el-button>
             <span v-else class="muted">未配置</span>
             <div v-if="row.purchaseUrl" class="legacy-code">兜底：淘宝</div>
           </div>
@@ -179,6 +187,13 @@
           <el-descriptions-item label="排序">{{ detail.sortOrder }}</el-descriptions-item>
           <el-descriptions-item label="规格尺寸">{{ detail.spec||'未配置' }}</el-descriptions-item>
           <el-descriptions-item label="商品描述" :span="2"><span class="description">{{ detail.description||'未配置' }}</span></el-descriptions-item>
+          <el-descriptions-item label="微信小店商品 ID" :span="2">
+            <div v-if="detail.wxStoreProductId" class="copy-path-row">
+              <code>{{ detail.wxStoreProductId }}</code>
+              <el-button link type="primary" size="small" @click="copyText(detail.wxStoreProductId,'微信小店商品 ID')">复制</el-button>
+            </div>
+            <span v-else class="muted">未配置</span>
+          </el-descriptions-item>
           <el-descriptions-item label="微信微店商品 Path" :span="2">
             <div v-if="detail.weidianPath" class="copy-path-row">
               <code>{{ detail.weidianPath }}</code>
@@ -259,8 +274,12 @@
           </el-form-item>
         </div>
 
-        <div class="form-section-title">2. 购买跳转（优先微店）</div>
-        <el-form-item label="微信微店商品 Path">
+        <div class="form-section-title">2. 购买跳转（优先微信小店）</div>
+        <el-form-item label="微信小店商品 ID">
+          <el-input v-model="form.wxStoreProductId" clearable maxlength="64" placeholder="如：10001780481827"/>
+          <small class="field-hint">填写微信小店商品列表中的纯数字商品 ID 后，小程序点击购买将直接拉起微信小店该商品详情页。</small>
+        </el-form-item>
+        <el-form-item label="微信微店商品 Path（选填）">
           <el-input v-model="form.weidianPath" clearable maxlength="256" placeholder="例如：pages/item/index?itemId=123456"/>
           <small class="field-hint">小程序点击购买时优先拉起微店此商品页；留空则跳微店默认页或回退淘宝链接（请填写小程序页面路径，勿填 https 网页链接）。</small>
         </el-form-item>
@@ -522,7 +541,7 @@ function editFromDetail(){
 const blank = () => ({
   id:'',title:'',cityCode:'',description:'',price:null,originalPrice:null,badge:'',spec:'',
   galleryImages:[],ipCode:'',brandIpId:'',sales:null,stock:null,
-  coverImageUrl:'',detailImageUrl:'',purchaseUrl:'',weidianPath:'',sortOrder:0
+  coverImageUrl:'',detailImageUrl:'',purchaseUrl:'',weidianPath:'',wxStoreProductId:'',sortOrder:0
 })
 const form = ref(blank()), editingId = ref(''), original = ref(''), editingVersion = ref(null)
 const originalBrandIpId = ref('')
@@ -624,6 +643,7 @@ function validate(product){
   if(product.galleryImages.length>galleryLimit) return '轮播图最多配置 '+galleryLimit+' 张。'
   if(product.galleryImages.some(url=>!imageSrc(url))) return '轮播图请上传图片或填写有效的项目素材地址。'
   if(product.purchaseUrl&&!httpsLink(product.purchaseUrl)) return '淘宝跳转链接须使用 HTTPS。'
+  if(product.wxStoreProductId && !/^[A-Za-z0-9_-]{1,64}$/.test(product.wxStoreProductId)) return '微信小店商品 ID 须为 1-64 位数字或字母（如 10001780481827）。'
   if(product.weidianPath){
     if(product.weidianPath.length>256) return '微店商品 Path 不能超过 256 个字符。'
     if(/^https?:\/\//i.test(product.weidianPath)) return '微店商品 Path 须为小程序页面路径（如 pages/item/index?itemId=...），请勿填写网页链接。'
@@ -633,7 +653,7 @@ function validate(product){
 async function saveProduct(){
   if(!editable.value||!editorReady.value||editorBusy.value||stale.value||(editingId.value&&!dirty.value)) return
   const product = {...form.value,galleryImages:form.value.galleryImages.map(url=>(url||'').trim()).filter(Boolean)}
-  for(const key of ['id','title','description','badge','spec','ipCode','coverImageUrl','detailImageUrl','purchaseUrl','weidianPath']) product[key] = (product[key]||'').trim()
+  for(const key of ['id','title','description','badge','spec','ipCode','coverImageUrl','detailImageUrl','purchaseUrl','weidianPath','wxStoreProductId']) product[key] = (product[key]||'').trim()
   product.ipCode = product.ipCode ? product.ipCode.toUpperCase() : null
   editorError.value = validate(product)
   if(editorError.value) return
@@ -649,6 +669,7 @@ async function saveProduct(){
   }
   product.purchaseUrl ||= null
   product.weidianPath ||= null
+  product.wxStoreProductId ||= null
   if(product.originalPrice==='') product.originalPrice = null
   try{
     await api(editingId.value?itemPath(editingId.value):endpoint,{method:editingId.value?'PUT':'POST',body:product})

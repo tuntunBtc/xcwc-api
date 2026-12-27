@@ -200,6 +200,9 @@ public class ContentService {
         else if(db.queryForObject("SELECT COUNT(*) FROM content_release_asset WHERE asset_id=?",Integer.class,id)==0)throw failure(HttpStatus.NOT_FOUND,"ASSET_NOT_PUBLISHED");
         assetRow(id);try{return storage.read(id);}catch(IOException e){throw failure(HttpStatus.NOT_FOUND,"ASSET_UNAVAILABLE");}
     }
+    byte[] readManagedAsset(String id){
+        assetRow(id);try{return storage.read(id);}catch(IOException e){throw failure(HttpStatus.NOT_FOUND,"ASSET_UNAVAILABLE");}
+    }
     public byte[] thumbnail(String id){
         access.require("content:read");
         if("audio/mp4".equals(assetRow(id).get("mime")))throw failure(HttpStatus.NOT_FOUND,"THUMBNAIL_NOT_AVAILABLE");

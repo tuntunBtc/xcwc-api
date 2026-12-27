@@ -51,7 +51,8 @@ public class ShopCatalogService {
                           ImageRect closeHotspot, String description, Integer sales, Integer stock,
                           BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode,
                           @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String brandIpId,
-                          String weidianPath) {
+                          String weidianPath,
+                          String wxStoreProductId) {
         public Product {
             cityCode = cityCode == null ? "" : cityCode.toLowerCase(Locale.ROOT);
             badge = badge == null ? "" : badge;
@@ -59,6 +60,7 @@ public class ShopCatalogService {
             galleryImages = galleryImages == null ? List.of() : List.copyOf(galleryImages);
             ipCode = (ipCode == null || ipCode.isBlank()) ? null : ipCode.strip().toUpperCase(Locale.ROOT);
             weidianPath = (weidianPath == null || weidianPath.isBlank()) ? null : weidianPath.strip();
+            wxStoreProductId = (wxStoreProductId == null || wxStoreProductId.isBlank()) ? null : wxStoreProductId.strip();
         }
 
         @JsonProperty(value = "cityKey", access = JsonProperty.Access.READ_ONLY)
@@ -78,7 +80,7 @@ public class ShopCatalogService {
                          String purchaseUrl, Integer sortOrder, Boolean enabled, ImageRect cartHotspot, ImageRect coverCrop, ImageRect detailCrop,
                          ImageRect closeHotspot, String description, Integer sales, Integer stock,
                          BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode,
-                         String brandIpId, String weidianPath) {}
+                         String brandIpId, String weidianPath, String wxStoreProductId) {}
     record BannerConfig(String id, String imageUrl, String alt, Integer sortOrder, Boolean enabled) {}
     private record Snapshot(Map<String, ShopProductOverrides.Entry> products, List<Banner> banners) {}
 
@@ -168,7 +170,8 @@ public class ShopCatalogService {
                     seed != null && !configured.has("galleryImages") ? seed.galleryImages() : galleryImages(p.galleryImages()),
                     seed != null && !configured.has("ipCode") ? seed.ipCode() : ipCode(p.ipCode()),
                     seed != null && !configured.has("brandIpId") ? seed.brandIpId() : p.brandIpId(),
-                    seed != null && !configured.has("weidianPath") ? seed.weidianPath() : weidianPath(p.weidianPath()));
+                    seed != null && !configured.has("weidianPath") ? seed.weidianPath() : weidianPath(p.weidianPath()),
+                    seed != null && !configured.has("wxStoreProductId") ? seed.wxStoreProductId() : wxStoreProductId(p.wxStoreProductId()));
                 initial.put(item.id(), new ShopProductOverrides.Entry(item, !Boolean.FALSE.equals(p.enabled()), false, 0));
             }
             var visibleBanners = config.banners().stream().filter(b -> !Boolean.FALSE.equals(b.enabled()))
@@ -346,6 +349,12 @@ public class ShopCatalogService {
         String lower = trimmed.toLowerCase(Locale.ROOT);
         require(!lower.startsWith("http://") && !lower.startsWith("https://"),
             "微店商品 Path 须为小程序页面路径（如 pages/item/index?itemId=...），请勿填写网页链接");
+        return trimmed;
+    }
+    static String wxStoreProductId(String value) {
+        if (value == null || value.isBlank()) return null;
+        String trimmed = value.strip();
+        require(trimmed.matches("[A-Za-z0-9_-]{1,64}"), "微信小店商品 ID 须为 1-64 位数字或字母（如 10001780481827）");
         return trimmed;
     }
     static ShopFailure invalid(String message) { return new ShopFailure(400, "INVALID_SHOP_QUERY", message); }
