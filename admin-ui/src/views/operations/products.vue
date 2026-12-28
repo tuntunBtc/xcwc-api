@@ -64,9 +64,14 @@
       :empty-text="listError?'商品列表暂不可用':onlyMissingWeidian?'当前页商品均已配置微店 Path':'暂无符合条件的商品'">
       <el-table-column label="封面" width="76" align="center">
         <template #default="{row}">
-          <el-image class="product-cover" :src="imageSrc(row.coverImageUrl)" :alt="row.title+'封面'" lazy fit="contain">
-            <template #error><span class="image-missing">图不可用</span></template>
-          </el-image>
+          <el-popover trigger="hover" placement="right" :show-after="120" :hide-after="80" :width="340" :disabled="!imageSrc(row.coverImageUrl)">
+            <template #reference>
+              <el-image class="product-cover" :src="imageSrc(row.coverImageUrl)" :alt="row.title+'封面'" lazy fit="contain">
+                <template #error><span class="image-missing">图不可用</span></template>
+              </el-image>
+            </template>
+            <el-image :src="imageSrc(row.coverImageUrl)" fit="contain" style="width:100%;max-height:380px;display:block" />
+          </el-popover>
         </template>
       </el-table-column>
       <el-table-column label="商品名称 / ID" min-width="180">
@@ -260,12 +265,10 @@
               <el-option v-for="brand in brands" :key="brand.brandIpId" :label="brandLabel(brand)" :value="brand.brandIpId"/>
             </el-select>
           </el-form-item>
-          <el-form-item label="IP 编码">
-            <el-input v-model="form.ipCode" maxlength="64" placeholder="如 ZJ-HZ-GUIHUA"/>
-          </el-form-item>
-          <el-form-item label="商品 ID">
-            <el-input v-model="form.id" :readonly="!!editingId"
-              :placeholder="editingId?'':'留空则由系统自动生成（如 prd_...）'" maxlength="64"/>
+          <el-form-item label="IP 编码（字典管理）">
+            <el-select v-model="form.ipCodeDictId" clearable filterable placeholder="从字典管理选择 IP 编码（未配置可留空）" class="field" @change="onIpCodeDictChange">
+              <el-option v-for="opt in ipCodeDictOptions" :key="opt.dictCode" :label="opt.name ? opt.value + ' · ' + opt.name : opt.value" :value="opt.dictCode"/>
+            </el-select>
           </el-form-item>
           <el-form-item label="城市" required>
             <el-select v-model="form.cityCode" placeholder="选择所属城市" class="field">
@@ -274,17 +277,10 @@
           </el-form-item>
         </div>
 
-        <div class="form-section-title">2. 购买跳转（优先微信小店）</div>
+        <div class="form-section-title">2. 购买跳转（微信小店）</div>
         <el-form-item label="微信小店商品 ID">
           <el-input v-model="form.wxStoreProductId" clearable maxlength="64" placeholder="如：10001780481827"/>
           <small class="field-hint">填写微信小店商品列表中的纯数字商品 ID 后，小程序点击购买将直接拉起微信小店该商品详情页。</small>
-        </el-form-item>
-        <el-form-item label="微信微店商品 Path（选填）">
-          <el-input v-model="form.weidianPath" clearable maxlength="256" placeholder="例如：pages/item/index?itemId=123456"/>
-          <small class="field-hint">小程序点击购买时优先拉起微店此商品页；留空则跳微店默认页或回退淘宝链接（请填写小程序页面路径，勿填 https 网页链接）。</small>
-        </el-form-item>
-        <el-form-item label="淘宝跳转链接（兜底）">
-          <el-input v-model="form.purchaseUrl" type="url" placeholder="https://e.tb.cn/…" maxlength="2048"/>
         </el-form-item>
 
         <div class="form-section-title">3. 价格与展示</div>
@@ -361,6 +357,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/operations'
+import { buildIpCodeOptions, fetchShopIpCodeDict } from '@/constants/ipCodeDict'
 import useUserStore from '@/store/modules/user'
 import ProductImageField from './components/ProductImageField.vue'
 
@@ -383,7 +380,7 @@ const itemPath = id => endpoint+'/'+encodeURIComponent(id)
 const money = price => '¥'+Number(price).toFixed(2)
 const count = number => number ?? '未配置'
 const statusText = product => product.enabled ? '已上架' : '已下架'
-const brandLabel = brand => brand.name+' · '+brand.code
+const brandLabel = brand => brand.code ? brand.name+' · '+brand.code : brand.name
 function httpsLink(value){
   if(typeof value!=='string'||!/^https:\/\/[^\s]+$/i.test(value)) return false
   try{
@@ -540,9 +537,16 @@ function editFromDetail(){
 
 const blank = () => ({
   id:'',title:'',cityCode:'',description:'',price:null,originalPrice:null,badge:'',spec:'',
-  galleryImages:[],ipCode:'',brandIpId:'',sales:null,stock:null,
+  galleryImages:[],ipCode:'',ipCodeDictId:null,brandIpId:'',sales:null,stock:null,
   coverImageUrl:'',detailImageUrl:'',purchaseUrl:'',weidianPath:'',wxStoreProductId:'',sortOrder:0
 })
+const ipCodeDictList = ref([])
+const ipCodeDictOptions = computed(() => buildIpCodeOptions(ipCodeDictList.value, cities.value.find(c => c.code === form.value.cityCode)?.name || ''))
+function onIpCodeDictChange(dictCode){
+  if(!dictCode){ form.value.ipCodeDictId = null; form.value.ipCode = ''; return }
+  const hit = ipCodeDictList.value.find(item => item.dictCode === dictCode)
+  if(hit) form.value.ipCode = hit.code
+}
 const form = ref(blank()), editingId = ref(''), original = ref(''), editingVersion = ref(null)
 const originalBrandIpId = ref('')
 const editorOpen = ref(false), editorLoading = ref(false), editorReady = ref(false), editorError = ref('')
@@ -569,7 +573,8 @@ function applyForm(product = blank()){
   const values = blank()
   for(const key of Object.keys(values)) values[key] = product[key] ?? values[key]
   values.cityCode = values.cityCode.toUpperCase()
-  values.ipCode = (values.ipCode || '').toUpperCase()
+  values.ipCode = (values.ipCode || '').trim()
+  values.ipCodeDictId = product.ipCodeDictId || null
   values.galleryImages = Array.isArray(product.galleryImages) ? [...product.galleryImages] : []
   form.value = values
   editingVersion.value = product.version
@@ -583,6 +588,7 @@ function openEditor(id = ''){
   editorError.value = ''
   stale.value = false
   editorOpen.value = true
+  fetchShopIpCodeDict().then(list => { ipCodeDictList.value = list })
   if(id) return loadEditor()
   ++editorRequest
   editorLoading.value = false
@@ -625,7 +631,10 @@ async function reloadEditor(){
 function onBrandIpChange(id){
   const brand = brandById.value.get(id)
   if(!brand) return
-  if(!form.value.ipCode && brand.code) form.value.ipCode = brand.code
+  if(!form.value.ipCodeDictId && brand.ipCodeDictId){
+    form.value.ipCodeDictId = brand.ipCodeDictId
+    form.value.ipCode = brand.code || ''
+  }
   if(!form.value.cityCode && brand.cityCode && cities.value.some(city => city.code===brand.cityCode)){
     form.value.cityCode = brand.cityCode
   }
@@ -654,7 +663,8 @@ async function saveProduct(){
   if(!editable.value||!editorReady.value||editorBusy.value||stale.value||(editingId.value&&!dirty.value)) return
   const product = {...form.value,galleryImages:form.value.galleryImages.map(url=>(url||'').trim()).filter(Boolean)}
   for(const key of ['id','title','description','badge','spec','ipCode','coverImageUrl','detailImageUrl','purchaseUrl','weidianPath','wxStoreProductId']) product[key] = (product[key]||'').trim()
-  product.ipCode = product.ipCode ? product.ipCode.toUpperCase() : null
+  product.ipCodeDictId = product.ipCodeDictId || null
+  product.ipCode = product.ipCodeDictId ? (ipCodeDictList.value.find(item => item.dictCode === product.ipCodeDictId)?.code || product.ipCode || null) : null
   editorError.value = validate(product)
   if(editorError.value) return
   saving.value = true

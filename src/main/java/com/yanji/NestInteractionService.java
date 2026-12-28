@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class NestInteractionService {
     private static final Set<String> COMPANION = Set.of("awake_idle","fall_asleep","sleep_idle","wake_up");
     private static final List<String> SLEEP_COMBO = List.of("fall_asleep","sleep_idle","wake_up");
-    private static final Set<String> TRIGGERS = Set.of("feed","water","foot_tap");
+    private static final Set<String> TRIGGERS = Set.of("feed","water","foot_tap","adopt_success");
     private final JdbcTemplate db;
     private final ContentService content;
     private final AdminAccess access;
@@ -189,8 +189,10 @@ public class NestInteractionService {
         for(var row:source){
             String code=row.path("actionCode").asText(""),group=row.path("group").asText("");
             if("head_pat".equals(code))continue;
-            String expectedGroup=COMPANION.contains(code)?"daily":code.matches("(eat|drink|food-[0-9a-f]{32})")?"food":
-                code.matches("(angry|emotion-[0-9a-f]{32})")?"emotion":null;
+            String expectedGroup=COMPANION.contains(code)?"daily":
+                ("eat".equals(code)||"drink".equals(code)||code.matches("food-[0-9a-f]{32}"))?"food":
+                ("angry".equals(code)||code.matches("emotion-[0-9a-f]{32}"))?"emotion":
+                (("food".equals(group)||"emotion".equals(group))&&code.matches("[a-z][a-z0-9_-]{1,47}"))?group:null;
             if(!group.equals(expectedGroup)||!codes.add(code))throw invalid("NEST_ACTION_CODE_INVALID");
             String name=Normalizer.normalize(row.path("name").asText(""),Normalizer.Form.NFKC).strip();
             if(!row.path("name").isTextual()||name.isEmpty()||name.codePointCount(0,name.length())>20||name.codePoints().anyMatch(Character::isISOControl)||!names.add(name.toLowerCase(Locale.ROOT)))throw invalid("NEST_ACTION_NAME_INVALID");

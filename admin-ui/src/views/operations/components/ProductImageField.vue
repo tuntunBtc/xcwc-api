@@ -4,7 +4,7 @@
       <el-input v-model="url" :aria-label="label+'地址'" :disabled="disabled||uploading"
         clearable maxlength="1024" placeholder="输入图片地址或上传"/>
       <el-button :disabled="disabled" :loading="uploading" @click="fileInput.click()">上传{{ label }}</el-button>
-      <el-popover v-if="previewUrl" trigger="click" width="min(320px,85vw)" :persistent="false">
+      <el-popover v-if="previewUrl" trigger="hover" placement="right" :show-after="120" :hide-after="80" width="min(340px,85vw)" :persistent="false">
         <template #reference><el-button :aria-label="'预览'+label">预览</el-button></template>
         <el-image class="upload-preview" :src="previewUrl" :alt="label" fit="contain">
           <template #error>图片不可用，请核对地址。</template>

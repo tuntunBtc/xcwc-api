@@ -13,14 +13,18 @@
     <el-table v-loading="loading" :data="items" border>
       <el-table-column label="封面" width="132" align="center">
         <template #default="{ row }">
-          <el-image
-            v-if="previewImageUrl(row.coverUrl)"
-            class="activity-thumb"
-            :src="previewImageUrl(row.coverUrl)"
-            :preview-src-list="[previewImageUrl(row.coverUrl)]"
-            preview-teleported
-            fit="cover"
-          />
+          <el-popover v-if="previewImageUrl(row.coverUrl)" trigger="hover" placement="right" :show-after="120" :hide-after="80" :width="340">
+            <template #reference>
+              <el-image
+                class="activity-thumb"
+                :src="previewImageUrl(row.coverUrl)"
+                :preview-src-list="[previewImageUrl(row.coverUrl)]"
+                preview-teleported
+                fit="contain"
+              />
+            </template>
+            <el-image :src="previewImageUrl(row.coverUrl)" fit="contain" style="width:100%;max-height:380px;display:block" />
+          </el-popover>
           <span v-else class="muted">未配置</span>
         </template>
       </el-table-column>

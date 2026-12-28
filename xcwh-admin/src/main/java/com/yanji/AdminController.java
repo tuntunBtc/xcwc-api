@@ -29,7 +29,7 @@ public class AdminController {
         var brand=Map.of("path","/brand-ips","component","Layout","redirect","/brand-ips/list","name","BrandRoot","children",List.of(
             Map.of("path","list","name","BrandIps","component","operations/brandIps","meta",Map.of("title","品牌 IP 管理","icon","peoples")),
             Map.of("path",":id/expressions","name","BrandExpressions","component","operations/brandExpressions","hidden",true,"meta",Map.of("title","表情管理","activeMenu","/brand-ips/list"))));
-        var legacy=Map.of("path","/operations","component","Layout","redirect","/operations/content","name","Operations","meta",Map.of("title","内容运营","icon","tree"),"children",List.of(Map.of("path","content","name","Content","component","operations/content","meta",Map.of("title","其他内容管理","icon","edit"))));
+        var legacy=Map.of("path","/operations","component","Layout","redirect","/operations/content","name","Operations","hidden",true,"meta",Map.of("title","内容运营","icon","tree"),"children",List.of(Map.of("path","content","name","Content","component","operations/content","hidden",true,"meta",Map.of("title","其他内容管理","icon","edit"))));
         var shop=Map.of("path","/shop","component","Layout","redirect","/shop/products","name","ShopManagement","children",List.of(
             Map.of("path","products","name","ShopProducts","component","operations/products","meta",Map.of("title","商品管理","icon","shopping"))));
         var activities=Map.of("path","/activities","component","Layout","redirect","/activities/list","name","ActivityManagement","children",List.of(
@@ -47,6 +47,10 @@ public class AdminController {
         if (identity.has("system:dict:list")) {
             routes.add(Map.of("path","/system","component","Layout","redirect","/system/dict","name","SystemDict","children",List.of(
                 Map.of("path","dict","name","Dict","component","system/dict/index","meta",Map.of("title","字典管理","icon","dict")))));
+        }
+        if (identity.has("system:config:list")) {
+            routes.add(Map.of("path","/system-config","component","Layout","redirect","/system-config/index","name","SystemConfig","children",List.of(
+                Map.of("path","index","name","Config","component","system/config/index","meta",Map.of("title","参数配置","icon","edit")))));
         }
         routes.add(legacy);
         return Map.of("code",200,"data",routes);

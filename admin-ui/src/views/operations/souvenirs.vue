@@ -20,14 +20,18 @@
     <el-table v-loading="loading" :data="filteredItems" border>
       <el-table-column label="图片" width="84" align="center">
         <template #default="{ row }">
-          <el-image
-            v-if="previewImageUrl(row.imageUrl)"
-            class="souvenir-thumb"
-            :src="previewImageUrl(row.imageUrl)"
-            :preview-src-list="[previewImageUrl(row.imageUrl)]"
-            preview-teleported
-            fit="cover"
-          />
+          <el-popover v-if="previewImageUrl(row.imageUrl)" trigger="hover" placement="right" :show-after="120" :hide-after="80" :width="340">
+            <template #reference>
+              <el-image
+                class="souvenir-thumb"
+                :src="previewImageUrl(row.imageUrl)"
+                :preview-src-list="[previewImageUrl(row.imageUrl)]"
+                preview-teleported
+                fit="contain"
+              />
+            </template>
+            <el-image :src="previewImageUrl(row.imageUrl)" fit="contain" style="width:100%;max-height:380px;display:block" />
+          </el-popover>
           <span v-else class="muted">未配置</span>
         </template>
       </el-table-column>

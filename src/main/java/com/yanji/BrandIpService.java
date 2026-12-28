@@ -73,9 +73,38 @@ public class BrandIpService {
     private boolean dirty(JsonNode doc,JsonNode live,String id){
         return BrandIpContent.character(live,id)==null || !normalizedForComparison(doc,id).equals(normalizedForComparison(live,id));
     }
+    private Map<Long,String> ipCodeByDictId(){
+        var map=new LinkedHashMap<Long,String>();
+        db.query("SELECT dict_code,dict_value FROM sys_dict_data WHERE dict_type='bird_ip_code' AND status='0'",
+            rs->{map.put(rs.getLong(1),rs.getString(2));});
+        return map;
+    }
+    private Long resolveDictId(JsonNode r, Map<Long,String> dictById){
+        if(r.hasNonNull("ipCodeDictId")&&r.get("ipCodeDictId").isIntegralNumber()){
+            long id=r.get("ipCodeDictId").longValue();
+            if(id>0&&dictById.containsKey(id))return id;
+        }
+        String stored=r.path("code").asText("").strip();
+        if(!stored.isEmpty()){
+            for(var e:dictById.entrySet()){
+                if(e.getValue()!=null&&e.getValue().equalsIgnoreCase(stored))return e.getKey();
+            }
+        }
+        return null;
+    }
+    private String resolveCode(JsonNode r, Map<Long,String> dictById){
+        if(r.hasNonNull("ipCodeDictId")&&r.get("ipCodeDictId").isIntegralNumber()){
+            String live=dictById.get(r.get("ipCodeDictId").longValue());
+            if(live!=null)return live;
+        }
+        return r.path("code").asText("").strip();
+    }
     private Map<String,Object> describe(JsonNode doc,JsonNode live,String id,NestVersions nest){
+        var dictById=ipCodeByDictId();
         var r=role(doc,id);var l=look(doc,r);var released=BrandIpContent.character(live,id);
-        var out=new LinkedHashMap<String,Object>();out.put("id",id);out.put("code",r.path("code").asText());out.put("name",r.path("name").asText());out.put("description",r.path("description").asText());
+        Long ipCodeDictId=resolveDictId(r,dictById);
+        String resolvedCode=resolveCode(r,dictById);
+        var out=new LinkedHashMap<String,Object>();out.put("id",id);out.put("code",resolvedCode);out.put("ipCodeDictId",ipCodeDictId);out.put("name",r.path("name").asText());out.put("description",r.path("description").asText());
         var brand=r.path("brand");
         String city=brand.path("cityName").asText(), cityCode=BrandCityCodes.code(city);
         out.put("city",displayCity(city));
@@ -118,7 +147,7 @@ public class BrandIpService {
         out.put("animationEditingEnabled",content.animationEditing());
         out.put("mainAssetId",expressions.stream().map(e->(String)e.get("assetId")).filter(asset->!asset.isBlank()).findFirst().orElse(""));out.put("expressions",expressions);out.put("configured",count);out.put("animation",l==null?null:l.get("animation"));
         out.put("mappedEntities",db.queryForObject("SELECT COUNT(*) FROM content_entity WHERE character_id=?",Integer.class,id));
-        out.put("unmappedEntities",db.queryForObject("SELECT COUNT(*) FROM bird b LEFT JOIN content_entity e ON e.bird_id=b.id WHERE e.bird_id IS NULL AND b.ip_code=?",Integer.class,r.path("code").asText()));
+        out.put("unmappedEntities",resolvedCode.isEmpty()?0:db.queryForObject("SELECT COUNT(*) FROM bird b LEFT JOIN content_entity e ON e.bird_id=b.id WHERE e.bird_id IS NULL AND b.ip_code=?",Integer.class,resolvedCode));
         return out;
     }
     public Map<String,Object> list(String query,String city,String status,String brandIpId,int page,int size){
@@ -143,9 +172,11 @@ public class BrandIpService {
         int deletedCount=0;
         var matching=new ArrayList<String>();
         var usedCodes=new LinkedHashMap<String,String>();
+        var dictById=ipCodeByDictId();
         for(var r:d.path("characters")){
             String id=r.path("id").asText(),c=displayCity(r.path("brand").path("cityName").asText());if(!c.isBlank())cities.add(c);
-            usedCodes.put(id,r.path("code").asText());
+            String liveCode=resolveCode(r,dictById);
+            usedCodes.put(id,liveCode);
             boolean isDeleted=deletedSet.contains(id);
             if(isDeleted)deletedCount++;
             if(!exactId.isEmpty()){
@@ -158,7 +189,7 @@ public class BrandIpService {
             var published=BrandIpContent.character(live,id);String currentStatus=published==null?"new":published.path("adoptionEnabled").asBoolean()?"listed":"delisted";
             if(nestPending && !versions.getOrDefault(id,EMPTY_NEST).pending())continue;
             if(dirtyOnly && !dirty(d,live,id))continue;
-            if((needle.isEmpty()||(r.path("name").asText()+" "+r.path("code").asText()+" "+id).toLowerCase(Locale.ROOT).contains(needle))&&(cityFilter.isEmpty()||cityFilter.equals(c))&&(status==null||status.isEmpty()||status.equals(currentStatus)))matching.add(id);
+            if((needle.isEmpty()||(r.path("name").asText()+" "+liveCode+" "+id).toLowerCase(Locale.ROOT).contains(needle))&&(cityFilter.isEmpty()||cityFilter.equals(c))&&(status==null||status.isEmpty()||status.equals(currentStatus)))matching.add(id);
         }
         size=Math.max(1,Math.min(100,size));int from=(int)Math.min(matching.size(),(long)Math.max(0,page-1)*size);
         for(String id:matching.subList(from,Math.min(matching.size(),from+size)))items.add(describe(d,live,id,versions.getOrDefault(id,EMPTY_NEST)));
@@ -182,7 +213,7 @@ public class BrandIpService {
             if(prior!=null)return describe(d,content.published(),(String)prior.get("id"));
         }
         if(d.path("characters").size()>=500)throw ContentRules.fail("CONTENT_TOO_LARGE");
-        String id=keys.randomKey(16),lookId=keys.randomKey(16);var r=d.withArray("characters").addObject();r.put("id",id).put("code",id).put("name","未命名 IP").put("description","").put("defaultAppearanceId",lookId).put("adoptionEnabled",false);
+        String id=keys.randomKey(16),lookId=keys.randomKey(16);var r=d.withArray("characters").addObject();r.put("id",id).put("code","").put("name","未命名 IP").put("description","").put("defaultAppearanceId",lookId).put("adoptionEnabled",false);
         var l=d.withArray("appearances").addObject();l.put("id",lookId).put("characterId",id).put("name","默认造型").put("price",0).put("available",true);l.putObject("slots");
         var live=content.published();
         var avatar=fields.remove("avatarAssetId");
@@ -210,7 +241,7 @@ public class BrandIpService {
     }
     private void write(JsonNode d){String value=content.encode(d);if(value.length()>2000000)throw ContentRules.fail("CONTENT_TOO_LARGE");db.update("UPDATE content_workspace SET draft=?,version=version+1 WHERE id=1",value);}
     private void apply(ObjectNode d,JsonNode live,String id,JsonNode input,boolean creating){
-        ContentRules.fields(input,"name","description","city","coverAssetId","turnaroundAssetId","backgroundAssetId","expressions","code","animation");var r=(ObjectNode)role(d,id);var l=(ObjectNode)look(d,r);
+        ContentRules.fields(input,"name","description","city","coverAssetId","turnaroundAssetId","backgroundAssetId","expressions","code","ipCodeDictId","animation");var r=(ObjectNode)role(d,id);var l=(ObjectNode)look(d,r);
         if(input.has("backgroundAssetId")){
             var background=input.get("backgroundAssetId");
             if(background.isNull()){
@@ -233,13 +264,47 @@ public class BrandIpService {
             }
         }
         String name=ContentRules.string(input,"name",60);r.put("name",name);
-        String previousCode=r.path("code").asText();
-        String code=input.path("code").asText().isBlank()?previousCode:ContentRules.id(input,"code");
-        if(creating||!previousCode.equals(code)){
-            var published=BrandIpContent.character(live,id);
-            if(published!=null&&!published.path("code").asText().equals(code))throw ContentRules.fail("PUBLISHED_IDENTITY_CANNOT_CHANGE");
-            ContentRules.requireAvailableCharacterCode(d,id,code);
-            r.put("code",code);
+        var dictById=ipCodeByDictId();
+        String previousCode=r.path("code").asText("");
+        if(input.has("ipCodeDictId")){
+            var dictNode=input.get("ipCodeDictId");
+            if(dictNode==null||dictNode.isNull()||(dictNode.isTextual()&&dictNode.asText().isBlank())||(dictNode.isNumber()&&dictNode.longValue()<=0)){
+                r.remove("ipCodeDictId");
+                r.put("code","");
+            }else{
+                long dictId;
+                try{dictId=dictNode.isIntegralNumber()?dictNode.longValue():Long.parseLong(dictNode.asText().strip());}
+                catch(Exception e){throw ContentRules.fail("INVALID_IP_CODE_DICT_ID");}
+                String dictValue=dictById.get(dictId);
+                if(dictValue==null||dictValue.isBlank())throw ContentRules.fail("INVALID_IP_CODE_DICT_ID");
+                ContentRules.requireAvailableCharacterCode(d,id,dictValue);
+                r.put("ipCodeDictId",dictId);
+                r.put("code",dictValue);
+            }
+        }else if(input.has("code")){
+            String rawCode=input.path("code").asText("").strip();
+            if(rawCode.isEmpty()){
+                r.remove("ipCodeDictId");
+                r.put("code","");
+            }else{
+                Long matchedId=null;
+                String matchedValue=null;
+                for(var e:dictById.entrySet()){
+                    if(e.getValue()!=null&&e.getValue().equalsIgnoreCase(rawCode)){matchedId=e.getKey();matchedValue=e.getValue();break;}
+                }
+                if(matchedId!=null){
+                    ContentRules.requireAvailableCharacterCode(d,id,matchedValue);
+                    r.put("ipCodeDictId",matchedId);
+                    r.put("code",matchedValue);
+                }else{
+                    String code=ContentRules.id(input,"code");
+                    if(creating||!previousCode.equals(code)){
+                        ContentRules.requireAvailableCharacterCode(d,id,code);
+                        r.remove("ipCodeDictId");
+                        r.put("code",code);
+                    }
+                }
+            }
         }
         String description=input.path("description").asText(r.path("description").asText(""));if(description.length()>500)throw ContentRules.fail("INVALID_DESCRIPTION");r.put("description",description);
         var previousBrand=r.path("brand");

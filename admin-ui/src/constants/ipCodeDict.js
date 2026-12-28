@@ -27,28 +27,10 @@ export const CITY_CODE_MAP = {
   西安: 'SN-XA',
   武汉: 'HB-WH',
   长沙: 'HN-CS',
-  洛阳: 'HA-LY'
+  洛阳: 'HA-LY',
+  九江: 'JX-JJ',
+  合肥: 'AH-HF'
 }
-
-// 基准快照（以商品管理中的 IP 编码为准；有权限时会实时从 /shop/products 拉取并合并）
-export const SHOP_IP_CODE_SNAPSHOT = [
-  { code: 'ZJ-HZ-GUIHUA', name: '桂花鸟', city: '杭州' },
-  { code: 'ZJ-HZ-XIHU', name: '西湖小鸟毛绒', city: '杭州' },
-  { code: 'ZJ-HZ-HEHUA', name: '荷花鸟', city: '杭州' },
-  { code: 'ZJ-HZ-JIANGNAN-LINGYU', name: '江南灵羽', city: '杭州' },
-  { code: 'ZJ-HZ-DINGSHENG-PENGPENG', name: '定胜鹏鹏鸟', city: '杭州' },
-  { code: 'ZJ-HZ-TAOHUA', name: '桃花鸟', city: '杭州' },
-  { code: 'ZJ-HZ-TAOZHI-CUINIAO', name: '桃枝翠鸟', city: '杭州' },
-  { code: 'ZJ-HZ-DONGPO', name: '东坡鸟', city: '杭州' },
-  { code: 'ZJ-HZ-LOVE', name: '爱情鸟', city: '杭州' },
-  { code: 'ZJ-HZ-BAITOU-GAOJIE', name: '白头高洁', city: '杭州' },
-  { code: 'ZJ-TZ-JIANKE', name: '剑客小鸟', city: '台州' },
-  { code: 'ZJ-SX-JIAOJI', name: '角鸡', city: '绍兴' },
-  { code: 'JS-SZ-FENGYIN', name: '枫音雀', city: '苏州' },
-  { code: 'JS-SZ-ZHUFENG', name: '竹风雀', city: '苏州' },
-  { code: 'JS-SZ-XIAONIAO', name: '苏州小鸟毛绒', city: '苏州' },
-  { code: 'HA-LY-QINGYU', name: '青羽鸾鸟', city: '洛阳' }
-]
 
 export function normalizeCityName(cityName) {
   const name = String(cityName || '').trim()
@@ -59,21 +41,9 @@ export function getCityCodePrefix(cityName) {
   return CITY_CODE_MAP[normalizeCityName(cityName)] || ''
 }
 
-// 从字典管理（bird_ip_code / bird_city_code）与商品管理接口实时读取并合并，失败时回退基准快照
+// 统一只从「字典管理」实时读取 bird_ip_code 与 bird_city_code（以 dictCode 为关联 ID，严格保留原始大小写）
 export async function fetchShopIpCodeDict() {
-  const byCode = new Map()
-  const upsert = (code, name, city) => {
-    const key = String(code || '').trim().toUpperCase()
-    if (!key) return
-    const prev = byCode.get(key)
-    byCode.set(key, {
-      code: key,
-      name: prev?.name || String(name || '').trim(),
-      city: prev?.city || normalizeCityName(city)
-    })
-  }
-
-  // 优先读取「字典管理」中的 bird_ip_code 与 bird_city_code
+  const list = []
   try {
     const [ipRes, cityRes] = await Promise.all([
       api('/system/dict/data/type/bird_ip_code').catch(() => null),
@@ -85,48 +55,31 @@ export async function fetchShopIpCodeDict() {
       }
     }
     for (const row of ipRes?.data || []) {
-      if (row.dictValue) upsert(row.dictValue, row.dictLabel || '', row.remark || '')
+      const code = String(row.dictValue || '').trim()
+      const dictCode = Number(row.dictCode)
+      if (!code || !Number.isFinite(dictCode) || dictCode <= 0) continue
+      list.push({
+        dictCode,
+        code,
+        name: String(row.dictLabel || '').trim(),
+        city: normalizeCityName(row.remark || '')
+      })
     }
   } catch {
-    // 忽略字典读取失败，继续合并商品管理与基准快照
+    // 忽略网络异常，返回空列表由用户重试或前往字典管理维护
   }
-
-  try {
-    const first = await api('/shop/products?page=1&pageSize=100')
-    const processPage = res => {
-      for (const item of res?.items || []) {
-        if (item.ipCode) upsert(item.ipCode, item.name, item.cityName || item.city)
-      }
-      for (const opt of res?.ipCodes || []) {
-        const c = opt.code || opt.ipCode
-        if (c) upsert(c, opt.brandName || opt.name || '', opt.city || '')
-      }
-    }
-    processPage(first)
-    const total = Number(first?.total || 0)
-    const pages = Math.min(5, Math.ceil(total / 100))
-    for (let p = 2; p <= pages; p++) {
-      const next = await api(`/shop/products?page=${p}&pageSize=100`)
-      processPage(next)
-    }
-  } catch {
-    // 忽略无权限或网络异常，回退基准快照
-  }
-
-  for (const item of SHOP_IP_CODE_SNAPSHOT) {
-    upsert(item.code, item.name, item.city)
-  }
-
-  return Array.from(byCode.values())
+  return list
 }
 
 export function buildIpCodeOptions(dictItems, cityName, usedCodes = new Set()) {
   const targetCity = normalizeCityName(cityName)
-  const list = (dictItems && dictItems.length ? dictItems : SHOP_IP_CODE_SNAPSHOT).map(entry => ({
+  const usedLower = new Set(Array.from(usedCodes, c => String(c || '').trim().toLowerCase()).filter(Boolean))
+  const list = (Array.isArray(dictItems) ? dictItems : []).map(entry => ({
+    dictCode: entry.dictCode,
     value: entry.code,
     name: entry.name || '',
     city: normalizeCityName(entry.city),
-    used: usedCodes.has(entry.code),
+    used: usedLower.has(String(entry.code || '').trim().toLowerCase()),
     cityMatch: !!targetCity && normalizeCityName(entry.city) === targetCity
   }))
 

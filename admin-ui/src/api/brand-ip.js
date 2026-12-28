@@ -14,7 +14,9 @@ export async function brandAction(item, action, releaseId){
 }
 export async function retryBrandAction(){const p=pendingBrandAction();if(p)return brandAction({id:p.id,name:p.name},p.body.action,p.body.releaseId)}
 export const brandPayload = item => ({
-  code:item.code,name:item.name,description:item.description,city:item.city,coverAssetId:item.coverAssetId,
+  code:item.code||'',
+  ipCodeDictId:item.ipCodeDictId||null,
+  name:item.name,description:item.description,city:item.city,coverAssetId:item.coverAssetId,
   ...('turnaroundAssetId' in item ? {turnaroundAssetId:item.turnaroundAssetId||null} : {}),
   ...('backgroundAssetId' in item ? {backgroundAssetId:item.backgroundAssetId||null} : {}),
 })

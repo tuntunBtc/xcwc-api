@@ -50,6 +50,7 @@ public class ShopCatalogService {
                           String purchaseUrl, int sortOrder, ImageRect cartHotspot, ImageRect coverCrop, ImageRect detailCrop,
                           ImageRect closeHotspot, String description, Integer sales, Integer stock,
                           BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode,
+                          Long ipCodeDictId,
                           @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String brandIpId,
                           String weidianPath,
                           String wxStoreProductId) {
@@ -58,7 +59,8 @@ public class ShopCatalogService {
             badge = badge == null ? "" : badge;
             spec = spec == null ? "" : spec;
             galleryImages = galleryImages == null ? List.of() : List.copyOf(galleryImages);
-            ipCode = (ipCode == null || ipCode.isBlank()) ? null : ipCode.strip().toUpperCase(Locale.ROOT);
+            ipCode = (ipCode == null || ipCode.isBlank()) ? null : ipCode.strip();
+            ipCodeDictId = (ipCodeDictId == null || ipCodeDictId <= 0) ? null : ipCodeDictId;
             weidianPath = (weidianPath == null || weidianPath.isBlank()) ? null : weidianPath.strip();
             wxStoreProductId = (wxStoreProductId == null || wxStoreProductId.isBlank()) ? null : wxStoreProductId.strip();
         }
@@ -80,7 +82,7 @@ public class ShopCatalogService {
                          String purchaseUrl, Integer sortOrder, Boolean enabled, ImageRect cartHotspot, ImageRect coverCrop, ImageRect detailCrop,
                          ImageRect closeHotspot, String description, Integer sales, Integer stock,
                          BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode,
-                         String brandIpId, String weidianPath, String wxStoreProductId) {}
+                         Long ipCodeDictId, String brandIpId, String weidianPath, String wxStoreProductId) {}
     record BannerConfig(String id, String imageUrl, String alt, Integer sortOrder, Boolean enabled) {}
     private record Snapshot(Map<String, ShopProductOverrides.Entry> products, List<Banner> banners) {}
 
@@ -169,6 +171,7 @@ public class ShopCatalogService {
                     seed != null && !configured.has("spec") ? seed.spec() : p.spec(),
                     seed != null && !configured.has("galleryImages") ? seed.galleryImages() : galleryImages(p.galleryImages()),
                     seed != null && !configured.has("ipCode") ? seed.ipCode() : ipCode(p.ipCode()),
+                    seed != null && !configured.has("ipCodeDictId") ? seed.ipCodeDictId() : p.ipCodeDictId(),
                     seed != null && !configured.has("brandIpId") ? seed.brandIpId() : p.brandIpId(),
                     seed != null && !configured.has("weidianPath") ? seed.weidianPath() : weidianPath(p.weidianPath()),
                     seed != null && !configured.has("wxStoreProductId") ? seed.wxStoreProductId() : wxStoreProductId(p.wxStoreProductId()));
@@ -319,7 +322,7 @@ public class ShopCatalogService {
 
     static String ipCode(String value) {
         if (value == null || value.isBlank()) return null;
-        String normalized = value.strip().toUpperCase(Locale.ROOT);
+        String normalized = value.strip();
         require(IP_CODE.matcher(normalized).matches(), "IP CODE 须为 1–64 位字母、数字、下划线或横线（如 ZJ-HZ-GUIHUA）");
         return normalized;
     }

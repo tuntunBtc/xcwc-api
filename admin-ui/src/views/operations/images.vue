@@ -154,7 +154,7 @@
           </el-select>
         </el-form-item>
 
-        <el-form-item label="图片文件（PNG / JPG / WebP 原图，最大 10 MB）" required>
+        <el-form-item label="图片文件（PNG / JPG / WebP 原图，最大 25 MB）" required>
           <BrandAssetPicker v-model="form.assetId" :disabled="saving" />
         </el-form-item>
 

@@ -41,9 +41,7 @@
     <nav aria-label="IP 配置分类">
       <RouterLink :to="destination('BrandOverview')">IP 概览</RouterLink>
       <RouterLink :to="destination('NestInteractions')">互动动作</RouterLink>
-      <RouterLink :to="destination('BrandBackground')">背景管理</RouterLink>
       <RouterLink :to="destination('NestBackgrounds')">候选背景<span class="nav-badge">开发版</span></RouterLink>
-      <RouterLink :to="destination('BrandExpressions')">表情与动画<span class="nav-badge is-muted">高级</span></RouterLink>
     </nav>
   </header>
 </template>

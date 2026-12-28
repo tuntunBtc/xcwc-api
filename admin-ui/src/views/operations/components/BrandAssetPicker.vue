@@ -84,12 +84,12 @@ const isAudio=computed(()=>props.kind==='audio')
 const placeholder=computed(()=>isAudio.value?'不使用原声':props.avatar?'请选择或上传 IP 头像（用作小程序封面）':props.background?'使用公共默认背景':props.turnaround?'未配置三视图（AI 合照将回退默认角色图）':props.sprite?'从素材库选择图集':'从素材库选择')
 const accept=computed(()=>isAudio.value?'.m4a,audio/mp4':'image/png,image/jpeg,image/webp')
 const uploadHint=computed(()=>{
-  if(isAudio.value)return '支持单音轨 AAC/M4A，最大 10 MB。原声时长需与动画时长匹配。'
-  if(props.avatar)return '支持 PNG、JPEG 和 WebP，最大 10 MB。建议使用透明底或居中构图，用作小程序选鸟列表头像与默认图。'
-  if(props.sprite)return '支持 PNG、JPEG 和 WebP，最大 10 MB。图集按横向从左到右逐行读取。'
-  if(props.background)return '支持 PNG、JPEG 和 WebP，最大 10 MB。建议使用竖版空窝图，发布资料后用于小鸟外出场景。'
-  if(props.turnaround)return '支持 PNG、JPEG 和 WebP，最大 10 MB。建议上传包含正/侧/背视角的角色三视图，供 AI 涂鸦合照参考。'
-  return '支持 PNG、JPEG 和 WebP，最大 10 MB。表情可使用透明 WebP 或 PNG，并保持同一画布比例和脚底位置。'
+  if(isAudio.value)return '支持单音轨 AAC/M4A，最大 25 MB。原声时长需与动画时长匹配。'
+  if(props.avatar)return '支持 PNG、JPEG 和 WebP，最大 25 MB。建议使用透明底或居中构图，用作小程序选鸟列表头像与默认图。'
+  if(props.sprite)return '支持 PNG、JPEG 和 WebP，最大 25 MB。图集按横向从左到右逐行读取。'
+  if(props.background)return '支持 PNG、JPEG 和 WebP，最大 25 MB。建议使用竖版空窝图，发布资料后用于小鸟外出场景。'
+  if(props.turnaround)return '支持 PNG、JPEG 和 WebP，最大 25 MB。建议上传包含正/侧/背视角的角色三视图，供 AI 涂鸦合照参考。'
+  return '支持 PNG、JPEG 和 WebP，最大 25 MB。表情可使用透明 WebP 或 PNG，并保持同一画布比例和脚底位置。'
 })
 const filteredAssets=computed(()=>{
   const q=libQuery.value.trim().toLowerCase()
@@ -167,7 +167,7 @@ function selectFile(event){
 async function upload(){
   if(!file){error.value='请选择要上传的文件。';return}
   if(isAudio.value&&!license.value.trim()){error.value='请填写原声来源与授权说明。';return}
-  if(file.size>10*1024*1024){error.value='文件不能超过 10 MB。';return}
+  if(file.size>25*1024*1024){error.value='文件不能超过 25 MB。';return}
   uploading.value=true
   error.value=''
   try{

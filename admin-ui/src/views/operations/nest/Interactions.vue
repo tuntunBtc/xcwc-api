@@ -7,7 +7,7 @@
   <header class="section-head">
     <div>
       <h2>互动动作</h2>
-      <p>草稿 {{ version }} 版 · 已发布 {{ published || '无' }} · 已启用 {{ enabledCount }} 个，已配齐 {{ completeCount }} / {{ actions.length }} 个</p>
+      <p>草稿 {{ version }} 版 · 已发布 {{ published || '无' }} · 已启用 {{ enabledCount }} 个，已配齐 {{ completeCount }} / {{ visibleActions.length }} 个</p>
     </div>
   </header>
   <el-alert v-if="error" :title="error" type="error" show-icon :closable="false"/>
@@ -95,7 +95,7 @@
     <section class="trigger-box" aria-label="触发场景绑定">
       <div class="ref-assets-head">
         <h3>触发场景绑定</h3>
-        <small>明确指定喂食、喂水、点击脚部时播放的视频动作（支持多场景复用同一条视频，后台试玩与小程序一致）。</small>
+        <small>明确指定喂食、喂水、点击脚部、领养成功时播放的视频动作（支持多场景复用同一条视频，未配置领养动画时默认播放桂花鸟领养动画）。</small>
       </div>
       <div class="trigger-grid">
         <div v-for="t in triggerDefs" :key="t.key" class="trigger-item">
@@ -121,7 +121,7 @@
 
     <div class="editor">
       <fieldset class="editing-fields" :disabled="!!recovery || conflict || !loaded">
-        <section v-for="g in groups" :key="g.id" class="group">
+        <section v-for="g in visibleGroups" :key="g.id" class="group">
           <div class="group-title">
             <h3>{{ g.name }}</h3>
             <el-button v-if="g.id!=='daily' && editable" size="small" :disabled="busy" @click="newAction(g.id)">新增{{ g.short }}动作</el-button>
@@ -145,6 +145,7 @@
                   <strong>{{ a.name }}</strong>
                   <span v-if="a.actionCode==='awake_idle'" class="awake-badge">小窝默认画面</span>
                   <span v-else-if="sleepCodes.includes(a.actionCode)" class="sleep-badge">睡眠联动</span>
+                  <span v-else-if="a.actionCode==='emotion_adopt_celebrate' && !a.videoId" class="default-fallback-badge">默认沿用桂花鸟</span>
                   <span v-if="videoSpecs[a.actionCode]" class="spec-pill" :class="videoSpecs[a.actionCode].warnings.length ? 'is-warn' : 'is-ok'">
                     {{ videoSpecs[a.actionCode].summary }}
                   </span>
@@ -166,6 +167,14 @@
                   :disabled="busy || !uploadable"
                   @click="pick(a,'video')"
                 >上传视频</el-button>
+                <el-button
+                  v-if="a.videoUrl"
+                  size="small"
+                  link
+                  type="primary"
+                  :loading="downloadingVideoCode === a.actionCode"
+                  @click="downloadVideo(a)"
+                >下载视频</el-button>
                 <el-button size="small" link type="primary" @click="toggleExpand(a.actionCode)">
                   {{ isExpanded(a.actionCode) ? '收起' : '编辑' }}
                 </el-button>
@@ -177,6 +186,7 @@
                 <el-button v-if="editable" size="small" :type="a.videoId?'default':'primary'" :plain="!a.videoId" :disabled="busy || !uploadable" @click="pick(a,'video')">{{ a.videoId?'更换视频':'上传视频（自动提取首尾帧）' }}</el-button>
                 <el-button v-if="editable" size="small" :disabled="busy || !library.length" @click="openLibrary(a)">从已用素材选择</el-button>
                 <el-button size="small" :disabled="!a.videoUrl" @click="watchClip(a)">单条试看</el-button>
+                <el-button size="small" :disabled="!a.videoUrl" :loading="downloadingVideoCode === a.actionCode" @click="downloadVideo(a)">下载视频</el-button>
                 <el-checkbox v-model="a.sound" :disabled="!editable || busy" @change="changed">原声</el-checkbox>
               </div>
               <div v-if="videoSpecs[a.actionCode]?.warnings?.length" class="spec-warning-bar">
@@ -205,6 +215,7 @@
                     <el-button v-if="a.videoUrl" size="small" :disabled="busy || !uploadable" @click="extract(a,edges[1])">重提尾帧</el-button>
                     <template v-if="!builtinCodes.includes(a.actionCode)">
                       <el-button size="small" :disabled="busy" @click="rename(a)">改名</el-button>
+                      <el-button size="small" :disabled="busy" @click="openRecodeDialog(a)">更换编码</el-button>
                       <el-button size="small" type="danger" plain :disabled="busy" @click="remove(a)">删除动作</el-button>
                     </template>
                     <el-button v-if="a.videoId" size="small" type="danger" plain :disabled="busy" @click="clearVideo(a)">移除视频</el-button>
@@ -227,6 +238,44 @@
   </template>
 
   <input ref="fileInput" hidden type="file" @change="fromFile">
+  <el-dialog v-model="actionDictDialogOpen" :title="recodeTarget ? '更换动作编码' : '新增' + (actionDictGroup === 'food' ? '饮食' : '情绪') + '动作'" width="min(480px, 94vw)" destroy-on-close>
+    <p class="compare-tip">
+      从「字典管理 → 小窝互动动作（<code>nest_action_code</code>）」选择标准动作编码（KEY）。
+      <router-link v-if="user.permissions.includes('system:dict:list')" to="/system/dict" class="dict-manage-link">去字典管理维护</router-link>
+    </p>
+    <el-form label-position="top">
+      <el-form-item label="选择互动动作（名称 · 编码）" required>
+        <el-select v-model="selectedDictCode" filterable placeholder="请选择动作" style="width:100%" @change="onDictActionSelect">
+          <el-option
+            v-for="opt in selectableActionDicts"
+            :key="opt.dictValue"
+            :value="opt.dictValue"
+            :label="opt.dictLabel + ' · ' + opt.dictValue"
+            :disabled="isActionCodeUsed(opt.dictValue)"
+          >
+            <div class="dict-opt-row">
+              <span>{{ opt.dictLabel }}</span>
+              <span class="dict-opt-right">
+                <code>{{ opt.dictValue }}</code>
+                <el-tag v-if="dictGroupOf(opt) === 'food'" size="small" type="success" effect="plain">饮食</el-tag>
+                <el-tag v-else-if="dictGroupOf(opt) === 'emotion'" size="small" type="info" effect="plain">情绪</el-tag>
+                <el-tag v-if="isActionCodeUsed(opt.dictValue)" size="small" type="warning" effect="plain">已添加</el-tag>
+              </span>
+            </div>
+          </el-option>
+        </el-select>
+      </el-form-item>
+      <el-form-item v-if="!recodeTarget" label="动作显示名称（默认使用字典名称，可按需微调）" required>
+        <el-input v-model="customActionName" maxlength="20" show-word-limit placeholder="例如：吃饱喝足" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="actionDictDialogOpen = false">取消</el-button>
+      <el-button type="primary" :disabled="!selectedDictCode || (!recodeTarget && !customActionName.trim())" @click="confirmActionDictDialog">
+        {{ recodeTarget ? '确认更换' : '确认新增' }}
+      </el-button>
+    </template>
+  </el-dialog>
   <el-dialog v-model="libraryOpen" title="选用已有视频素材" width="min(760px, 95vw)" destroy-on-close>
     <p class="compare-tip">从当前 IP 已上传的互动视频中直接复用（含首尾帧），无需重复上传。</p>
     <div class="video-lib-grid">
@@ -241,6 +290,7 @@
           <div class="video-lib-actions">
             <el-button size="small" type="primary" :disabled="busy" @click="useExisting(item)">选用</el-button>
             <el-button size="small" link @click="watchClip(item)">试看</el-button>
+            <el-button size="small" link type="primary" :loading="downloadingVideoCode === item.actionCode" @click="downloadVideo(item)">下载</el-button>
           </div>
         </div>
       </article>
@@ -270,6 +320,9 @@
   </el-drawer>
   <el-dialog v-model="previewOpen" :title="previewTitle" destroy-on-close @closed="closeClip">
     <video v-if="previewOpen" :src="previewUrl" :muted="previewMuted" controls autoplay playsinline class="single" @canplay="frameQueue.resume()" @error="frameQueue.resume()"/>
+    <template #footer>
+      <el-button v-if="previewAction" type="primary" :loading="downloadingVideoCode === previewAction.actionCode" @click="downloadVideo(previewAction)">下载视频</el-button>
+    </template>
   </el-dialog>
   <el-dialog v-model="compareOpen" :title="(bird?.name || '当前小鸟') + ' · 全部动作首尾帧一致性对比'" width="90%" class="compare-dialog" destroy-on-close>
     <p class="compare-tip">以「清醒待机」为基准，核对各动作的角色外观、房间背景、景别大小与双脚站位是否一致。</p>
@@ -292,9 +345,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, downloadAsset } from '@/api/operations'
+import { getDicts } from '@/api/system/dict/data'
 import { canBrand, brandDetail } from '@/api/brand-ip'
 import useUserStore from '@/store/modules/user'
 import { createNestPlayer } from './player'
+import { resolvePreviewTriggerSlots } from './triggerSlots'
 import { frames } from './frames'
 import FrameThumbnail from './FrameThumbnail.vue'
 import BrandImage from '../components/BrandImage.vue'
@@ -306,9 +361,9 @@ const route = useRoute()
 const user = useUserStore()
 const birdId = String(route.params.id)
 const endpoint = '/brand-ips/' + encodeURIComponent(birdId) + '/nest-interactions'
-const builtinCodes = ['awake_idle', 'fall_asleep', 'sleep_idle', 'wake_up', 'eat', 'drink', 'angry']
+const builtinCodes = ['awake_idle', 'fall_asleep', 'sleep_idle', 'wake_up', 'eat', 'drink', 'angry', 'food_fed_happy', 'emotion_adopt_celebrate']
 const sleepCodes = ['fall_asleep', 'sleep_idle', 'wake_up']
-const names = ['清醒待机', '趴下入睡', '睡眠待机', '触摸唤醒', '吃饭', '喝水', '生气']
+const names = ['清醒待机', '趴下入睡', '睡眠待机', '触摸唤醒', '吃饭', '喝水', '生气', '吃饱喝足', '领养庆祝']
 const groups = [{ id: 'daily', name: '日常陪伴' }, { id: 'food', name: '饮食照料', short: '饮食' }, { id: 'emotion', name: '情绪表达', short: '情绪' }]
 const edges = [{ key: 'firstFrame', edge: 'first', name: '首帧' }, { key: 'lastFrame', edge: 'last', name: '尾帧' }]
 const editable = canBrand('edit')
@@ -328,9 +383,10 @@ const nestErrors = {
   OSS_UPLOAD_NOT_CONFIGURED: 'OSS 上传服务尚未配置。'
 }
 const triggerDefs = [
-  { key: 'feed', label: '喂食成功播放', defaultCode: 'eat', defaultLabel: '吃饭' },
-  { key: 'water', label: '喂水成功播放', defaultCode: 'drink', defaultLabel: '喝水' },
-  { key: 'foot_tap', label: '点击小鸟脚部', defaultCode: 'angry', defaultLabel: '生气' }
+  { key: 'feed', label: '喂食成功播放', defaultCode: 'food_fed_happy', defaultLabel: '吃饱喝足' },
+  { key: 'water', label: '喂水成功播放', defaultCode: 'food_fed_happy', defaultLabel: '吃饱喝足' },
+  { key: 'foot_tap', label: '点击小鸟脚部', defaultCode: 'angry', defaultLabel: '生气' },
+  { key: 'adopt_success', label: '领养成功播放', defaultCode: 'emotion_adopt_celebrate', defaultLabel: '桂花鸟默认领养动画' }
 ]
 const reason = e => nestErrors[e.code] || e.message + (e.code ? '（' + e.code + '）' : '')
 const blank = (actionCode, name, group) => ({ actionCode, name, group, enabled: false, sound: true, videoId: null, firstFrameId: null, lastFrameId: null, triggers: [] })
@@ -496,6 +552,54 @@ const previewOpen = ref(false)
 const previewUrl = ref('')
 const previewTitle = ref('')
 const previewMuted = ref(false)
+const previewAction = ref(null)
+const downloadingVideoCode = ref('')
+const actionDictItems = ref([])
+const actionDictDialogOpen = ref(false)
+const actionDictGroup = ref('emotion')
+const recodeTarget = ref(null)
+const selectedDictCode = ref('')
+const customActionName = ref('')
+const FALLBACK_ACTION_DICTS = [
+  { dictLabel: '吃饱喝足', dictValue: 'food_fed_happy', cssClass: 'food', isDefault: 'N' },
+  { dictLabel: '吃零食', dictValue: 'food_eat_snack', cssClass: 'food', isDefault: 'N' },
+  { dictLabel: '饿肚子', dictValue: 'food_hungry', cssClass: 'food', isDefault: 'N' },
+  { dictLabel: '口渴', dictValue: 'food_thirsty', cssClass: 'food', isDefault: 'N' },
+  { dictLabel: '开心雀跃', dictValue: 'emotion_happy_jump', cssClass: 'emotion', isDefault: 'N' },
+  { dictLabel: '害羞撒娇', dictValue: 'emotion_shy_cute', cssClass: 'emotion', isDefault: 'N' },
+  { dictLabel: '委屈大哭', dictValue: 'emotion_cry_sad', cssClass: 'emotion', isDefault: 'N' },
+  { dictLabel: '好奇歪头', dictValue: 'emotion_curious_tilt', cssClass: 'emotion', isDefault: 'N' },
+  { dictLabel: '欢迎回家', dictValue: 'emotion_welcome_home', cssClass: 'emotion', isDefault: 'N' },
+  { dictLabel: '领养庆祝', dictValue: 'emotion_adopt_celebrate', cssClass: 'emotion', isDefault: 'N' },
+  { dictLabel: '告别出行', dictValue: 'emotion_travel_bye', cssClass: 'emotion', isDefault: 'N' }
+]
+function dictGroupOf(opt) {
+  if (opt?.cssClass === 'food' || opt?.cssClass === 'emotion' || opt?.cssClass === 'daily') return opt.cssClass
+  const v = String(opt?.dictValue || '')
+  if (v.startsWith('food_') || v.startsWith('food-')) return 'food'
+  if (v.startsWith('emotion_') || v.startsWith('emotion-')) return 'emotion'
+  return ''
+}
+const selectableActionDicts = computed(() => {
+  const source = actionDictItems.value.length ? actionDictItems.value : FALLBACK_ACTION_DICTS
+  const list = source.filter(item => item && item.dictValue && !builtinCodes.includes(item.dictValue) && item.isDefault !== 'Y')
+  const grp = recodeTarget.value ? recodeTarget.value.group : actionDictGroup.value
+  return [...list].sort((a, b) => {
+    const aMatch = dictGroupOf(a) === grp ? 0 : 1
+    const bMatch = dictGroupOf(b) === grp ? 0 : 1
+    return aMatch - bMatch
+  })
+})
+function isActionCodeUsed(code) {
+  return actions.value.some(a => a.actionCode === code && a !== recodeTarget.value)
+}
+async function loadActionDict() {
+  try {
+    const res = await getDicts('nest_action_code')
+    const rows = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : [])
+    if (rows.length) actionDictItems.value = rows
+  } catch {}
+}
 const libraryOpen = ref(false)
 const compareOpen = ref(false)
 const historyOpen = ref(false)
@@ -511,11 +615,16 @@ const birdSubtitle = computed(() => {
   if (bird.value.code) parts.push('IP 编码：' + bird.value.code)
   return parts.join(' · ')
 })
+const visibleGroups = computed(() => groups.filter(g => g.id !== 'food' || actions.value.some(a => a.group === 'food' && (a.videoId || a.enabled))))
+const visibleActions = computed(() => {
+  const ids = new Set(visibleGroups.value.map(g => g.id))
+  return actions.value.filter(a => ids.has(a.group))
+})
 const library = computed(() => Array.from(new Map(actions.value.filter(a => a.videoId).map(a => [a.videoId, a])).values()))
 const comparableActions = computed(() => actions.value.filter(a => a.firstFrameUrl || a.lastFrameUrl))
 const isComplete = a => !!(a.videoId && a.firstFrameId && a.lastFrameId)
-const enabledCount = computed(() => actions.value.filter(a => a.enabled).length)
-const completeCount = computed(() => actions.value.filter(isComplete).length)
+const enabledCount = computed(() => visibleActions.value.filter(a => a.enabled).length)
+const completeCount = computed(() => visibleActions.value.filter(isComplete).length)
 
 const publishBlockers = computed(() => {
   const issues = []
@@ -554,11 +663,7 @@ function refreshPlayer() {
   player?.destroy()
   if (!monitor.value || gone) return
   const rows = actions.value
-  const triggerSlots = {}
-  for (const def of triggerDefs) {
-    const idx = rows.findIndex(a => Array.isArray(a.triggers) && a.triggers.includes(def.key))
-    if (idx >= 0) triggerSlots[def.key] = idx
-  }
+  const triggerSlots = resolvePreviewTriggerSlots(rows)
   player = createNestPlayer(monitor.value, {
     birdId,
     title: bird.value.name,
@@ -758,13 +863,56 @@ async function askName(label, initial = '') {
 }
 
 async function newAction(group) {
-  const name = await askName('新增动作')
-  if (name) {
-    const code = group + '-' + crypto.randomUUID().replaceAll('-', '')
-    actions.value.push(blank(code, name, group))
-    ensureExpanded(code)
-    changed()
+  if (!actionDictItems.value.length) await loadActionDict()
+  recodeTarget.value = null
+  actionDictGroup.value = group
+  selectedDictCode.value = ''
+  customActionName.value = ''
+  actionDictDialogOpen.value = true
+}
+
+async function openRecodeDialog(a) {
+  if (!actionDictItems.value.length) await loadActionDict()
+  recodeTarget.value = a
+  actionDictGroup.value = a.group
+  selectedDictCode.value = selectableActionDicts.value.some(i => i.dictValue === a.actionCode) ? a.actionCode : ''
+  customActionName.value = a.name
+  actionDictDialogOpen.value = true
+}
+
+function onDictActionSelect(code) {
+  const hit = selectableActionDicts.value.find(i => i.dictValue === code)
+  if (hit && !recodeTarget.value) {
+    customActionName.value = hit.dictLabel
   }
+}
+
+function confirmActionDictDialog() {
+  const code = String(selectedDictCode.value || '').trim()
+  if (!code || isActionCodeUsed(code)) return
+  if (recodeTarget.value) {
+    const prevCode = recodeTarget.value.actionCode
+    recodeTarget.value.actionCode = code
+    if (expandedCodes.value.has(prevCode)) {
+      const next = new Set(expandedCodes.value)
+      next.delete(prevCode)
+      next.add(code)
+      expandedCodes.value = next
+    }
+    actionDictDialogOpen.value = false
+    changed()
+    ElMessage.success('已更新动作编码为 ' + code)
+    return
+  }
+  const name = customActionName.value.normalize('NFKC').trim()
+  if (!name || [...name].length > 20 || actions.value.some(a => a.name === name)) {
+    ElMessage.warning('请输入 1 至 20 字且未重复的动作名称')
+    return
+  }
+  actions.value.push(blank(code, name, actionDictGroup.value))
+  ensureExpanded(code)
+  actionDictDialogOpen.value = false
+  changed()
 }
 
 async function rename(a) {
@@ -877,9 +1025,27 @@ async function extract(a, e) {
   }
 }
 
-function closeClip() { frameQueue.resume(); player?.resume() }
-function watchClip(a) { frameQueue.pause(); player?.suspend(); previewUrl.value = mediaPath(a.videoUrl); previewTitle.value = a.name; previewMuted.value = !a.sound; previewOpen.value = true }
+function closeClip() { previewAction.value = null; frameQueue.resume(); player?.resume() }
+function watchClip(a) { frameQueue.pause(); player?.suspend(); previewAction.value = a; previewUrl.value = mediaPath(a.videoUrl); previewTitle.value = a.name; previewMuted.value = !a.sound; previewOpen.value = true }
 function saveLink(url, name) { const a = document.createElement('a'); a.href = url; a.download = name; a.click() }
+async function downloadVideo(a) {
+  const path = mediaPath(a?.videoUrl)
+  if (!path || downloadingVideoCode.value) return
+  downloadingVideoCode.value = a.actionCode
+  try {
+    const r = await fetch(path)
+    if (!r.ok) throw Error('HTTP ' + r.status)
+    const b = await r.blob()
+    const url = URL.createObjectURL(b)
+    const prefix = bird.value?.name || '小鸟IP'
+    saveLink(url, `${prefix}-${a.name}.mp4`)
+    setTimeout(() => URL.revokeObjectURL(url), 3000)
+  } catch {
+    ElMessage.error('视频下载失败，请稍后重试')
+  } finally {
+    downloadingVideoCode.value = ''
+  }
+}
 async function download(a, e) {
   try {
     const r = await fetch(mediaPath(a[e.key + 'Url']))
@@ -969,6 +1135,7 @@ onBeforeUnmount(() => { frameQueue.destroy(); gone = true; clearTimeout(timer); 
 .action-title-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .awake-badge{font-size:11px;padding:2px 8px;border-radius:999px;background:#e6f4ea;color:#1e6f43;font-weight:500}
 .sleep-badge{font-size:11px;padding:2px 8px;border-radius:999px;background:#eef6ff;color:#2f6fd6;font-weight:500}
+.default-fallback-badge{font-size:11px;padding:2px 8px;border-radius:999px;background:#fff7e6;color:#b45309;font-weight:500}
 .readiness-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
 .ready-pill{font-size:11px;padding:1px 6px;border-radius:4px;line-height:1.5}
 .ready-pill.is-ok{background:#edf7f0;color:#1e7e45}
@@ -977,6 +1144,11 @@ onBeforeUnmount(() => { frameQueue.destroy(); gone = true; clearTimeout(timer); 
 .group-empty{font-size:13px;color:#7b8492;margin:8px 0 2px}
 .library-list{display:flex;flex-wrap:wrap;gap:8px}
 .compare-tip{margin:0 0 12px;color:#52645a;font-size:13px}
+.dict-manage-link{color:#409eff;text-decoration:none;margin-left:6px}
+.dict-manage-link:hover{text-decoration:underline}
+.dict-opt-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+.dict-opt-right{display:flex;align-items:center;gap:6px}
+.dict-opt-right code{font-size:12px;color:#64748b;background:#f1f5f9;padding:0 5px;border-radius:4px}
 .compare-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
 .compare-card{border:1px solid #dce3df;border-radius:10px;padding:10px;background:#fafbfa}
 .compare-card.is-base{border-color:#28583e;background:#f3f8f5}

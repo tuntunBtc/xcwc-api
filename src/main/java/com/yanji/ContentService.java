@@ -148,7 +148,18 @@ public class ContentService {
     private JsonNode publishedDocument(String id){return id==null?parse("{\"schemaVersion\":1,\"characters\":[],\"appearances\":[],\"accessories\":[],\"pages\":[],\"products\":[]}"):release(id);}
     private List<Map<String,Object>> publishedAssets(String releaseId){if(releaseId==null)return List.of();var rows=db.queryForList("SELECT a.id,a.mime,a.width,a.height,a.size_bytes,a.sha256 FROM content_asset a JOIN content_release_asset r ON r.asset_id=a.id WHERE r.release_id=? ORDER BY a.id",releaseId);var result=new ArrayList<Map<String,Object>>();for(var row:rows)result.add(Map.of("id",row.get("id"),"mime",row.get("mime"),"width",row.get("width"),"height",row.get("height"),"size_bytes",row.get("size_bytes"),"sha256",row.get("sha256"),"url","/bird/v1/content/assets/"+row.get("id")));return result;}
     private Map<String,Object> capabilities(){return Map.of("schemaVersion",1,"imageFormats",List.of("image/png","image/jpeg","image/webp"),"animationFormats",List.of("sprite-grid","sprite-timeline"),"supportsAudio",true,"coordinateScale",1000);}
-    public Map<String,Object> publicConfig(){String id=publishedId();return Map.of("releaseId",id==null?"":id,"content",publishedDocument(id),"assets",publishedAssets(id),"capabilities",capabilities());}
+    private String readSysConfig(String key){try{var rows=db.queryForList("SELECT config_value FROM sys_config WHERE config_key=? LIMIT 1",String.class,key);return rows.isEmpty()?null:rows.getFirst();}catch(Exception ignored){return null;}}
+    public Map<String,Object> publicConfig(){
+        String id=publishedId();
+        JsonNode doc=publishedDocument(id);
+        String prompt=readSysConfig("bird.ai_photo.prompt");
+        if(prompt!=null && !prompt.isBlank() && doc instanceof com.fasterxml.jackson.databind.node.ObjectNode obj){
+            var copy=obj.deepCopy();
+            copy.put("aiPhotoPrompt",prompt);
+            doc=copy;
+        }
+        return Map.of("releaseId",id==null?"":id,"content",doc,"assets",publishedAssets(id),"capabilities",capabilities());
+    }
     public Map<String,Object> publicCharacter(String id){String releaseId=publishedId();var doc=publishedDocument(releaseId);JsonNode character=ContentRules.index(doc,"characters",500).get(id);if(character==null)throw failure(HttpStatus.NOT_FOUND,"CHARACTER_NOT_FOUND");return Map.of("character",character,"appearances",filter(doc,"appearances","characterId",id),"pages",doc.get("pages"),"releaseId",Objects.toString(releaseId,""),"assets",publishedAssets(releaseId),"capabilities",capabilities());}
     private List<JsonNode> filter(JsonNode doc,String group,String key,String id){List<JsonNode> list=new ArrayList<>();for(var n:doc.path(group))if(n.path(key).asText().equals(id))list.add(n);return list;}
     public List<Map<String,Object>> releases(long before){access.require("content:read");return db.queryForList("SELECT id,workspace_version,actor_id,created_at FROM content_release WHERE workspace_version<? ORDER BY workspace_version DESC LIMIT 50",before);}
@@ -160,7 +171,7 @@ public class ContentService {
     public List<Map<String,Object>> assets(long before,String kind){
         if(!Set.of("image","audio").contains(kind))throw ContentRules.fail("INVALID_MEDIA_KIND");access.require("content:read");return apiRows(db.queryForList("SELECT id,mime,size_bytes,width,height,original_name,license_note,created_at FROM content_asset WHERE mime LIKE ? ORDER BY created_at DESC,id LIMIT 100 OFFSET ?",kind+"/%",Math.min(Math.max(before,0),100000)));}
     @Transactional public Map<String,Object> upload(MultipartFile file,String license) throws IOException {
-        var a=access.require("content:edit");if(file.getSize()==0||file.getSize()>10*1024*1024)throw ContentRules.fail("ASSET_SIZE_INVALID");
+        var a=access.require("content:edit");if(file.getSize()==0||file.getSize()>25*1024*1024)throw ContentRules.fail("ASSET_SIZE_INVALID");
         String licenseNote=Objects.toString(license,"").strip();
         if(licenseNote.length()>500)throw ContentRules.fail("ASSET_LICENSE_TOO_LONG");
         byte[] data=file.getBytes();String mime;
@@ -173,7 +184,7 @@ public class ContentService {
             AnimationAudio.durationMs(data,json);
             return storeUpload(file,licenseNote,data,"audio/mp4",0,0,a);
         }else throw ContentRules.fail("ASSET_FORMAT_UNSUPPORTED");
-        try(var input=ImageIO.createImageInputStream(new ByteArrayInputStream(data))){var readers=ImageIO.getImageReaders(input);if(!readers.hasNext())throw ContentRules.fail("ASSET_CORRUPT");var reader=readers.next();try{reader.setInput(input);int w=reader.getWidth(0),h=reader.getHeight(0);if(w<1||h<1||w>8192||h>8192||(long)w*h>24000000)throw ContentRules.fail("ASSET_DIMENSIONS_INVALID");reader.read(0);
+        try(var input=ImageIO.createImageInputStream(new ByteArrayInputStream(data))){var readers=ImageIO.getImageReaders(input);if(!readers.hasNext())throw ContentRules.fail("ASSET_CORRUPT");var reader=readers.next();try{reader.setInput(input);int w=reader.getWidth(0),h=reader.getHeight(0);if(w<1||h<1||w>12000||h>12000||(long)w*h>60000000)throw ContentRules.fail("ASSET_DIMENSIONS_INVALID");reader.read(0);
             return storeUpload(file,licenseNote,data,mime,w,h,a);
         }finally{reader.dispose();}}
     }

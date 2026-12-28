@@ -27,12 +27,31 @@ class AdminShopService {
         new City("ZJ-SX", "绍兴"), new City("ZJ-TZ", "台州"), new City("HA-LY", "洛阳"),
         new City("AH-HS", "黄山"), new City("JS-YZ", "扬州"));
 
-    record IpOption(String code, String name, String cityCode, String brandIpId) {}
+    record IpOption(String code, String name, String cityCode, String brandIpId, Long ipCodeDictId) {}
 
-    private record BrandLinks(Map<String, IpOption> byId, Map<String, IpOption> byCode) {
+    private record BrandLinks(Map<String, IpOption> byId, Map<String, IpOption> byCode, Map<Long, String> dictById) {
         IpOption resolve(Product product) {
             if (product.brandIpId() != null) return byId.get(product.brandIpId());
-            return product.ipCode() == null ? null : byCode.get(product.ipCode());
+            String code = resolveCode(product);
+            return code == null ? null : byCode.get(code.toLowerCase(Locale.ROOT));
+        }
+        String resolveCode(Product product) {
+            if (product.ipCodeDictId() != null) {
+                String live = dictById.get(product.ipCodeDictId());
+                if (live != null) return live;
+            }
+            return product.ipCode();
+        }
+        Long resolveDictId(Product product) {
+            if (product.ipCodeDictId() != null && dictById.containsKey(product.ipCodeDictId())) {
+                return product.ipCodeDictId();
+            }
+            if (product.ipCode() != null) {
+                for (var e : dictById.entrySet()) {
+                    if (e.getValue() != null && e.getValue().equalsIgnoreCase(product.ipCode())) return e.getKey();
+                }
+            }
+            return null;
         }
     }
 
@@ -51,7 +70,7 @@ class AdminShopService {
     }
 
     record Write(String id, String title, String cityCode, String cityName, String description, BigDecimal price,
-                 BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode,
+                 BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode, Long ipCodeDictId,
                  @JsonDeserialize(using = BrandLinkInput.class) BrandLink brandIpId,
                  String coverImageUrl, String detailImageUrl, String purchaseUrl, String weidianPath, String wxStoreProductId,
                  BigDecimal sales, BigDecimal stock,
@@ -60,7 +79,7 @@ class AdminShopService {
     record Status(Boolean enabled, BigDecimal expectedVersion) {}
 
     record Item(String id, String title, String cityCode, String cityName, String description, BigDecimal price,
-                BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode,
+                BigDecimal originalPrice, String badge, String spec, List<String> galleryImages, String ipCode, Long ipCodeDictId,
                 String brandIpId, String brandIpCode, String resolvedBrandIpId,
                 String coverImageUrl, String detailImageUrl, String purchaseUrl, String weidianPath, String wxStoreProductId,
                 Integer sales, Integer stock,
@@ -225,7 +244,25 @@ class AdminShopService {
                     throw new ShopFailure(400, "SHOP_BRAND_IP_NOT_FOUND", "关联的品牌 IP 已不存在");
                 }
             }
-            String ipCode = ipCode(command.ipCode());
+            Long ipCodeDictId = command.ipCodeDictId();
+            String ipCode;
+            if (ipCodeDictId != null && ipCodeDictId > 0) {
+                String dictVal = links.dictById().get(ipCodeDictId);
+                require(dictVal != null && !dictVal.isBlank(), "所选 IP 编码字典项不存在或已停用");
+                ipCode = dictVal;
+            } else {
+                ipCodeDictId = null;
+                ipCode = ipCode(command.ipCode());
+                if (ipCode != null) {
+                    for (var e : links.dictById().entrySet()) {
+                        if (e.getValue() != null && e.getValue().equalsIgnoreCase(ipCode)) {
+                            ipCodeDictId = e.getKey();
+                            ipCode = e.getValue();
+                            break;
+                        }
+                    }
+                }
+            }
             Integer sales = integer(command.sales(), "销量");
             Integer stock = integer(command.stock(), "库存");
             Integer order = integer(command.sortOrder(), "排序");
@@ -235,7 +272,7 @@ class AdminShopService {
                 price(command.price()), command.coverImageUrl(), command.detailImageUrl(), purchaseUrl, order == null ? 0 : order,
                 sameDetail ? before.cartHotspot() : hotspot(null), sameCover ? before.coverCrop() : crop(null),
                 sameDetail ? before.detailCrop() : crop(null), sameDetail ? before.closeHotspot() : closeHotspot(null),
-                description, sales, stock, originalPrice, badge, spec, galleryImages, ipCode, brandIpId, weidianPath, wxStoreProductId);
+                description, sales, stock, originalPrice, badge, spec, galleryImages, ipCode, ipCodeDictId, brandIpId, weidianPath, wxStoreProductId);
         } catch (IllegalArgumentException error) {
             throw invalidProduct(error.getMessage());
         }
@@ -261,7 +298,15 @@ class AdminShopService {
         return brandLinks(db.queryForList("SELECT draft FROM content_workspace WHERE id=1 FOR UPDATE", String.class));
     }
 
+    private Map<Long, String> birdIpDictById() {
+        var map = new LinkedHashMap<Long, String>();
+        db.query("SELECT dict_code, dict_value FROM sys_dict_data WHERE dict_type = 'bird_ip_code' AND status = '0'",
+            rs -> { map.put(rs.getLong(1), rs.getString(2)); });
+        return map;
+    }
+
     private BrandLinks brandLinks(List<String> drafts) {
+        var dictById = birdIpDictById();
         var byCode = new LinkedHashMap<String, IpOption>();
         var byId = new LinkedHashMap<String, IpOption>();
         var ambiguousCodes = new HashSet<String>();
@@ -269,38 +314,57 @@ class AdminShopService {
             var doc = content.parse(draftJson);
             for (var role : doc.path("characters")) {
                 String id = role.path("id").asText("");
-                String code = role.path("code").asText("").strip().toUpperCase(Locale.ROOT);
-                if (!validBrandIpId(id) || code.isEmpty()) continue;
+                if (!validBrandIpId(id)) continue;
+                Long dictId = (role.hasNonNull("ipCodeDictId") && role.get("ipCodeDictId").isIntegralNumber())
+                    ? role.get("ipCodeDictId").longValue() : null;
+                String code = (dictId != null && dictById.containsKey(dictId))
+                    ? dictById.get(dictId) : role.path("code").asText("").strip();
+                if (dictId == null && !code.isEmpty()) {
+                    for (var e : dictById.entrySet()) {
+                        if (e.getValue() != null && e.getValue().equalsIgnoreCase(code)) {
+                            dictId = e.getKey();
+                            code = e.getValue();
+                            break;
+                        }
+                    }
+                }
                 String name = role.path("name").asText("").strip();
                 String cityName = role.path("brand").path("cityName").asText("").strip();
                 String cityCode = java.util.Objects.toString(BrandCityCodes.code(cityName), "");
-                var option = new IpOption(code, name.isEmpty() ? code : name, cityCode, id);
+                var option = new IpOption(code, name.isEmpty() ? (code.isEmpty() ? id : code) : name, cityCode, id, dictId);
                 byId.putIfAbsent(id, option);
-                if (byCode.putIfAbsent(code, option) != null) ambiguousCodes.add(code);
+                if (!code.isEmpty()) {
+                    String lower = code.toLowerCase(Locale.ROOT);
+                    if (byCode.putIfAbsent(lower, option) != null) ambiguousCodes.add(lower);
+                }
             }
         }
         ambiguousCodes.forEach(byCode::remove);
-        return new BrandLinks(byId, byCode);
+        return new BrandLinks(byId, byCode, dictById);
     }
 
     private static List<IpOption> ipOptions(Map<String, ShopProductOverrides.Entry> entries, BrandLinks links) {
         var result = new java.util.ArrayList<>(links.byId().values());
         var representedCodes = new HashSet<String>();
-        links.byId().values().forEach(option -> representedCodes.add(option.code()));
+        links.byId().values().forEach(option -> {
+            if (option.code() != null && !option.code().isEmpty()) representedCodes.add(option.code().toLowerCase(Locale.ROOT));
+        });
         entries.values().stream().filter(entry -> !entry.deleted()).map(ShopProductOverrides.Entry::product)
-            .filter(product -> product.brandIpId() == null && product.ipCode() != null)
-            .sorted(Comparator.comparingInt(Product::sortOrder).thenComparing(Product::ipCode))
-            .filter(product -> representedCodes.add(product.ipCode()))
-            .forEach(product -> result.add(new IpOption(product.ipCode(), product.title(), product.cityKey(), null)));
+            .filter(product -> product.brandIpId() == null && links.resolveCode(product) != null)
+            .sorted(Comparator.comparingInt(Product::sortOrder).thenComparing(p -> links.resolveCode(p)))
+            .filter(product -> representedCodes.add(links.resolveCode(product).toLowerCase(Locale.ROOT)))
+            .forEach(product -> result.add(new IpOption(links.resolveCode(product), product.title(), product.cityKey(), null, links.resolveDictId(product))));
         return List.copyOf(result);
     }
 
     private static Item item(ShopProductOverrides.Entry entry, BrandLinks links) {
         Product p = entry.product();
         IpOption linked = links.resolve(p);
+        String resolvedCode = links.resolveCode(p);
+        Long resolvedDictId = links.resolveDictId(p);
         return new Item(p.id(), p.title(), p.cityKey(), p.cityName(), p.description(), p.price(),
-            p.originalPrice(), p.badge(), p.spec(), p.galleryImages(), p.ipCode(),
-            p.brandIpId(), linked == null ? null : linked.code(), linked == null ? null : linked.brandIpId(), p.coverImageUrl(),
+            p.originalPrice(), p.badge(), p.spec(), p.galleryImages(), resolvedCode, resolvedDictId,
+            p.brandIpId(), linked == null || linked.code().isEmpty() ? null : linked.code(), linked == null ? null : linked.brandIpId(), p.coverImageUrl(),
             p.detailImageUrl(), p.purchaseUrl(), p.weidianPath(), p.wxStoreProductId(), p.sales(), p.stock(), p.sortOrder(), entry.enabled(), entry.version());
     }
 

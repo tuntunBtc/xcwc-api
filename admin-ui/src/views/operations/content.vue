@@ -4,7 +4,6 @@
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="notice" />
     <div class="overview"><div><b>{{assets.length}}</b><span>素材</span></div><div><b>{{entities.length}}</b><span>实体记录</span></div><div><b>{{history.length}}</b><span>发布版本</span></div></div>
     <el-tabs v-model="tab" @tab-change="selected=null">
-      <el-tab-pane label="AI 生图提示词" name="aiPrompt"/>
       <el-tab-pane label="素材库" name="assets"/><el-tab-pane label="实体关联" name="entities"/><el-tab-pane label="发布历史" name="history"/><el-tab-pane v-if="can('content:audit')" label="操作记录" name="audit"/>
     </el-tabs>
     <el-alert v-if="tab==='products'" title="此处维护历史内容版本中的商品草稿。商城陈列请在商品管理中维护。"
@@ -109,7 +108,7 @@ const DEFAULT_AI_PHOTO_PROMPT=`请参考我上传的两张图片，生成一张�
 
 输出比例与图一保持一致。画面中不要出现手机状态栏、应用界面或水印。`
 function resetAiPhotoPrompt(){doc.value.aiPhotoPrompt=DEFAULT_AI_PHOTO_PROMPT;dirty.value=true}
-const doc=ref({schemaVersion:1,characters:[],appearances:[],accessories:[],pages:[],products:[],aiPhotoPrompt:''}),version=ref('0'),published=ref(''),dirty=ref(false),loading=ref(false),busy=ref(false),error=ref(''),tab=ref(useRoute().query.tab==='entities'?'entities':'aiPrompt'),selected=ref(null),search=ref(''),assets=ref([]),history=ref([]),entities=ref([]),audits=ref([])
+const doc=ref({schemaVersion:1,characters:[],appearances:[],accessories:[],pages:[],products:[],aiPhotoPrompt:''}),version=ref('0'),published=ref(''),dirty=ref(false),loading=ref(false),busy=ref(false),error=ref(''),tab=ref(useRoute().query.tab==='entities'?'entities':'assets'),selected=ref(null),search=ref(''),assets=ref([]),history=ref([]),entities=ref([]),audits=ref([])
 const group=computed(()=>groups.find(g=>g.key===tab.value)),isContent=computed(()=>!!group.value),filtered=computed(()=>(doc.value[tab.value]||[]).filter(i=>(i.name||pageName(i.id)||'').includes(search.value)))
 const savedSnapshot=ref(JSON.stringify(doc.value));
 watch(doc,()=>{dirty.value=JSON.stringify(doc.value)!==savedSnapshot.value},{deep:true});

@@ -129,9 +129,6 @@
           <el-button type="primary" :loading="savingAsset" @click="saveQuickAsset">保存草稿</el-button>
         </template>
       </el-dialog>
-      <el-button link type="primary" @click="emit('go','BrandBackground')">管理背景（在家/外出/候选）</el-button>
-      <el-button link type="primary" @click="emit('go','BrandExpressions')">表情与动画</el-button>
-      <el-button v-if="canBrand('preview')" link type="primary" @click="emit('more','preview')">表情预览</el-button>
     </section>
     <section class="details">
       <h3>领养与商品</h3>
@@ -432,8 +429,8 @@ section{border:1px solid #dee6ef;border-radius:10px;padding:18px}
 .todo-text{flex:1}
 .assets{gap:18px;margin:18px 0;color:#526279;font-size:14px}
 .asset-item{padding:12px 14px;border:1px solid #e6edf5;border-radius:8px;background:#fafcff;min-width:240px}
-.asset-thumb{width:64px;height:64px;flex:none;display:grid;place-items:center;border-radius:6px;overflow:hidden}
-.asset-thumb :deep(.thumb){width:64px;height:64px;border-radius:6px;background:#f4f6f9}
+.asset-thumb{width:64px;height:64px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:6px;overflow:hidden}
+.asset-thumb :deep(.thumb){width:64px;height:64px;border:1px solid #e2e8f0;border-radius:6px;background:repeating-conic-gradient(#f3f4f6 0% 25%,white 0% 50%) 50%/14px 14px;padding:3px;box-sizing:border-box}
 .asset-meta{display:flex;flex-direction:column;gap:2px}
 .asset-meta strong{color:#253650;font-size:14px}
 .asset-meta small{color:#7b8492;font-size:12px}

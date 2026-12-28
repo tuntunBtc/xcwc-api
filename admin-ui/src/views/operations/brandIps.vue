@@ -173,15 +173,12 @@
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item v-if="canBrand('edit')" command="edit">编辑资料</el-dropdown-item>
-                <el-dropdown-item command="background">正式空窝背景</el-dropdown-item>
                 <el-dropdown-item v-if="canBrand('status')" command="toggle" :disabled="busy||!!pending||(row.status==='new'&&!!missing(row).length)">
                   {{ row.status==='new'?'发布资料并开放新领养':row.status==='listed'?'关闭新领养':'开放新领养' }}
                 </el-dropdown-item>
                 <el-dropdown-item v-if="row.code&&canReadShop" command="products">查看关联商品</el-dropdown-item>
                 <el-dropdown-item v-if="canBrand('audit')" command="history">版本记录</el-dropdown-item>
                 <el-dropdown-item command="copyId">复制 IP ID</el-dropdown-item>
-                <el-dropdown-item command="expressions" divided>表情与动画</el-dropdown-item>
-                <el-dropdown-item v-if="canBrand('preview')" command="preview">表情预览</el-dropdown-item>
                 <el-dropdown-item v-if="canBrand('edit')&&row.status!=='listed'" divided command="delete" :disabled="busy||!!pending">
                   <span class="danger-item">{{row.status==='new'?'删除未发布草稿':'移入已删除'}}</span>
                 </el-dropdown-item>
@@ -221,24 +218,20 @@
         </el-form-item>
       </div>
 
-      <el-form-item :label="form.id&&form.status!=='new'?'IP 编码（已发布锁定）':'IP 编码（以商品管理为准，可下拉选择或手填）'">
-        <el-input v-if="form.id&&form.status!=='new'" :model-value="form.code" readonly/>
+      <el-form-item label="IP 编码（关联「字典管理 → 品牌 IP 编码」，未配置可留空）">
         <el-select
-          v-else
-          v-model="form.code"
+          v-model="form.ipCodeDictId"
           filterable
-          allow-create
-          default-first-option
           clearable
-          placeholder="选择商品管理中的 IP 编码，或直接输入新编码"
+          placeholder="从字典管理选择 IP 编码（暂无可留空，后续再关联）"
           style="width:100%"
-          @change="onSelectIpCode"
+          @change="onSelectIpCodeDict"
         >
           <el-option
             v-for="opt in ipCodeOptions"
-            :key="opt.value"
+            :key="opt.dictCode"
             :label="opt.name ? opt.value + ' · ' + opt.name : opt.value"
-            :value="opt.value"
+            :value="opt.dictCode"
             :disabled="opt.used"
           >
             <div class="code-option">
@@ -250,9 +243,8 @@
           </el-option>
         </el-select>
         <small>
-          <template v-if="form.id&&form.status!=='new'">已发布 IP 的编码不可修改。</template>
-          <template v-else-if="cityCodePrefix">已同步「商品管理」中的 IP 编码，同城市（{{ form.city }} · <code>{{ cityCodePrefix }}</code>）优先排前；也可手填新编码，发布后锁定。</template>
-          <template v-else>已同步「商品管理」中的 IP 编码，选中后可自动带出名称与城市；留空则自动生成，发布后锁定。</template>
+          <template v-if="cityCodePrefix">统一来源于「字典管理 → 品牌 IP 编码」，同城市（{{ form.city }}）优先排前；修改字典后自动同步，暂未配置可留空。</template>
+          <template v-else>统一来源于「字典管理 → 品牌 IP 编码」，选中后可自动带出名称与城市；暂未配置可留空，后续在字典新增后再回来关联。</template>
         </small>
       </el-form-item>
 
@@ -402,15 +394,19 @@ const shopIpCodeDict = ref([])
 const cityCodePrefix = computed(() => getCityCodePrefix(form.value.city))
 const usedIpCodes = computed(() => new Set(Object.entries(codesById.value)
   .filter(([key,code])=>key!==form.value.id && code)
-  .map(([,code])=>code.toUpperCase())))
+  .map(([,code])=>String(code).trim().toLowerCase())))
 const ipCodeOptions = computed(() => buildIpCodeOptions(shopIpCodeDict.value, form.value.city, usedIpCodes.value))
 
-function onSelectIpCode(value) {
-  if (!value) return
-  const normalized = String(value).trim().toUpperCase()
-  if (normalized !== value) form.value.code = normalized
-  const matched = ipCodeOptions.value.find(opt => opt.value === normalized)
+function onSelectIpCodeDict(dictCode) {
+  if (!dictCode) {
+    form.value.ipCodeDictId = null
+    form.value.code = ''
+    return
+  }
+  const matched = ipCodeOptions.value.find(opt => opt.dictCode === dictCode)
   if (matched) {
+    form.value.ipCodeDictId = matched.dictCode
+    form.value.code = matched.value
     if (!form.value.name?.trim() && matched.name) form.value.name = matched.name
     if (!form.value.city?.trim() && matched.city) form.value.city = matched.city
   }
@@ -542,9 +538,7 @@ function withNormalAvatar(detail, avatarAssetId) {
 async function edit(row) {
   formError.value = ''
   try {
-    if (canReadShop.value && !shopIpCodeDict.value.length) {
-      fetchShopIpCodeDict().then(list => { shopIpCodeDict.value = list })
-    }
+    fetchShopIpCodeDict().then(list => { shopIpCodeDict.value = list })
     if (row) {
       const detail = await brandDetail(row.id)
       if (detail.deleted) throw Error('该 IP 已删除，请先恢复。')
@@ -553,7 +547,7 @@ async function edit(row) {
         cities.value = choices.cities
         codesById.value = choices.codesById || {}
       }
-      form.value = { ...detail, avatarAssetId:resolveNormalAvatar(detail),avatarEnabled:!!avatar(detail) }
+      form.value = { ...detail, ipCodeDictId: detail.ipCodeDictId || null, avatarAssetId:resolveNormalAvatar(detail),avatarEnabled:!!avatar(detail) }
     } else {
       createRequest = id()
       form.value = {
@@ -561,6 +555,7 @@ async function edit(row) {
         description: '',
         city: '',
         code: '',
+        ipCodeDictId: null,
         coverAssetId: '',
         avatarAssetId: '',
         turnaroundAssetId: '',
