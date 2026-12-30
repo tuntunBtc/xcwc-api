@@ -189,6 +189,54 @@ public class PublicUploadService {
             remove(input);
         }
     }
+
+    public Uploaded uploadUserPhoto(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw failure(HttpStatus.BAD_REQUEST, "PHOTO_FILE_REQUIRED");
+        }
+        var store = stores.getIfAvailable();
+        if (store == null || publicBase.isEmpty()) {
+            throw failure(HttpStatus.SERVICE_UNAVAILABLE, "OSS_UPLOAD_NOT_CONFIGURED");
+        }
+        Path input = null;
+        try {
+            input = temporary();
+            try (var source = file.getInputStream(); var target = Files.newOutputStream(input)) {
+                PublicUploadFiles.copy(source, target, 10L * 1024 * 1024);
+            }
+            if (Files.size(input) == 0) {
+                throw failure(HttpStatus.BAD_REQUEST, "PHOTO_FILE_EMPTY");
+            }
+            Media media = inspect(input);
+            if (!media.mime().startsWith("image/")) {
+                throw failure(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "PUBLIC_UPLOAD_FORMAT_UNSUPPORTED");
+            }
+            String id = UUID.randomUUID().toString().replace("-", "");
+            String filename = id + "." + media.extension();
+            String objectPath = java.time.ZonedDateTime.now(BEIJING).format(MONTH_PATH) + "/" + filename;
+            String objectKey = OssPublicUploadStore.PREFIX + objectPath;
+            String url = publicBase + READ_PATH + filename;
+            long size = Files.size(input);
+            String sha256 = PublicUploadFiles.sha256(input);
+            Long systemActorId = db.queryForObject("SELECT MIN(user_id) FROM sys_user", Long.class);
+            long actorId = systemActorId == null ? 1L : systemActorId;
+            store.putFile(objectPath, input, media.mime());
+            transactions.executeWithoutResult(status -> db.update(
+                "INSERT INTO public_operational_upload(id,filename,object_key,url,mime,width,height,size_bytes,sha256,actor_id,status) VALUES(?,?,?,?,?,?,?,?,?,?,'READY')",
+                id, filename, objectKey, url, media.mime(), media.width(), media.height(), size, sha256, actorId
+            ));
+            return new Uploaded(id, url, media.mime(), media.width(), media.height(), size, sha256);
+        } catch (RegistrationService.Failure f) {
+            throw f;
+        } catch (PublicUploadFiles.LimitExceeded e) {
+            throw failure(HttpStatus.PAYLOAD_TOO_LARGE, "PUBLIC_UPLOAD_SIZE_INVALID");
+        } catch (IOException | RuntimeException e) {
+            LoggerFactory.getLogger(getClass()).warn("Upload user photo failed: {}", e.getMessage());
+            throw failure(HttpStatus.SERVICE_UNAVAILABLE, "OSS_UPLOAD_FAILED");
+        } finally {
+            remove(input);
+        }
+    }
     public Metadata metadata(String filename) {
         try{PublicUploadStore.checkedFilename(filename);}catch(IllegalArgumentException e){throw failure(HttpStatus.NOT_FOUND,"PUBLIC_UPLOAD_NOT_FOUND");}
         var rows=db.queryForList("SELECT object_key,mime,sha256,size_bytes,status FROM public_operational_upload WHERE filename=? AND (status='READY' OR (status='VERIFYING' AND verification_expires_at>CURRENT_TIMESTAMP))",filename);
